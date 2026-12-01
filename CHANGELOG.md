@@ -4,6 +4,18 @@ What changed, newest first. Users run jobradar from a clone, so the practical
 way to get these is `git pull upstream master` (see docs/SETUP.md); the
 version numbers exist to give changes a name.
 
+## 2.2.0 — Envista, EF and Red Hat join the shared list (2026-12-01)
+
+- **The shared list adds Envista (Nobel Biocare), EF Education First and
+  Red Hat.** Nobel Biocare (dental implants, Kloten) and Red Hat post on
+  Workday, EF on Oracle Recruiting Cloud. Red Hat had no Swiss postings when
+  it was added. Select any of them by name in `companies.yaml`.
+- **Workday boards with opaque facet names are kept to your country.** Red
+  Hat's board names its facets "a" to "e"; the country one is only labelled
+  "Country". Such a board used to be fetched whole, every country of it, and
+  past 400 postings skipped as unscopable. A facet labelled "Country" is now
+  read like the usual country facet.
+
 ## 2.1.2 — Now and then table lines up (2026-12-01)
 
 - **The "Now and then" table lines up with commands shown.** Its command

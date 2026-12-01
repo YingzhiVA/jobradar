@@ -31,6 +31,7 @@ from jobradar.search.sources.company_pages import (
     _fetch_teamtailor,
     _fetch_workable,
     _fetch_workday,
+    _workday_location_facets,
     parse_join_company,
     _fetch_oracle,
     LISTING_ROWS_ONLY,
@@ -661,6 +662,28 @@ def test_workday_reads_underscore_spelled_country_facet():
 
     assert client.applied == [{"Location_Country": ["che1"]}]
     assert [p.title for p in postings] == ["Data Analyst"]
+
+
+def _wd_facets_opaque(*countries):
+    # Red Hat's shape (2026-12-01): opaque facet parameters "a" to "e", the
+    # country one known only by its label.
+    return [
+        {"facetParameter": "a", "descriptor": "Country",
+         "values": [{"descriptor": name, "id": f"c{i}", "count": 3} for i, name in enumerate(countries)]},
+        {"facetParameter": "b", "descriptor": "Region/State/Province",
+         "values": [{"descriptor": "Zurich", "id": "r1", "count": 3}]},
+    ]
+
+
+def test_workday_reads_a_country_facet_known_only_by_its_label():
+    facets = _wd_facets_opaque("Japan", "Switzerland")
+    assert _workday_location_facets(facets) == {"a": ["c1"]}
+
+
+def test_workday_labelled_country_facet_without_the_market_skips_the_board():
+    # Like the named country facets: no Swiss value means no Swiss postings,
+    # not "single-country board, fetch it whole".
+    assert _workday_location_facets(_wd_facets_opaque("Japan", "Brazil")) == {"a": []}
 
 
 # NVIDIA's shape: no country facet of either spelling, countries on the first
