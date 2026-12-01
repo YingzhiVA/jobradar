@@ -1,10 +1,9 @@
 """Tracks which postings have already been considered, so the same posting
 is never re-scored or re-notified on a later run.
 
-JSON-backed (not SQLite) so the file diffs cleanly and can be committed back as
-durable state by the scheduled CI run — the cloud runner starts from a fresh
-git checkout each time, and a binary DB would bloat the repo with a new blob
-every run. Keyed by posting id; first-seen records are preserved (a later run
+JSON-backed (not SQLite) so the file diffs cleanly for a copy kept in git (it
+was committed back by the cloud run until 2.0), where a binary DB would bloat
+the repo with a new blob every run. Keyed by posting id; first-seen records are preserved (a later run
 never overwrites an earlier outcome), matching the old INSERT-OR-IGNORE store.
 """
 

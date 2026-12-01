@@ -19,6 +19,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .. import runlock
 from .setup import SetupError
 
 _UID = re.compile(r"^\d{1,6}$")
@@ -79,6 +80,34 @@ ACTIONS: dict[str, Action] = {
 }
 
 
+# The lock (runlock.py) each action's command takes: a real search the search
+# lock, everything that changes applications/ the applications one. Checked
+# before starting, so a run already going elsewhere (the scheduled job, a
+# command in a terminal) is named on the page at once rather than in the
+# failed command's output.
+LOCKS = {
+    "search": runlock.SEARCH,
+    **{
+        name: runlock.APPLICATIONS
+        for name in (
+            "draft", "upgrade", "prep", "pdf", "submitted", "rejected",
+            "withdrawn", "offer", "rav_filed",
+        )
+    },
+}
+
+
+def check_free(root: Path, name: str) -> None:
+    """Refuse an action whose lock another process holds."""
+    lock = LOCKS.get(name)
+    holder = runlock.holder(root, lock) if lock else None
+    if holder is not None:
+        raise SetupError(
+            f"Another jobradar run is in progress: {runlock.describe(holder)}. "
+            "Try again when it has finished."
+        )
+
+
 def clean(line: str) -> str:
     """A log line without its "INFO jobradar.module:" prefix."""
     return _LOG_PREFIX.sub("", line.rstrip())
@@ -123,6 +152,7 @@ def _env() -> dict:
 def run_quick(root: Path, name: str, params: dict) -> dict:
     """Run a command that finishes in a moment and return what it said."""
     action = ACTIONS[name]
+    check_free(root, name)
     done = subprocess.run(
         _command(action, params), cwd=root, env=_env(), capture_output=True,
         text=True, encoding="utf-8", errors="replace", timeout=120, check=False,
@@ -191,6 +221,7 @@ class Runner:
         with self._lock:
             if self._job is not None and self._job.state == "running":
                 raise SetupError(f"Still busy: {self._job.label}. Wait for it to finish.")
+            check_free(self.root, name)
             process = subprocess.Popen(
                 command, cwd=self.root, env=_env(), stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,

@@ -12,8 +12,8 @@ every scored posting.
 JSONL (append one line per run) rather than a per-run file, because the whole
 point is trend-over-time: `jq` over the history answers "what angles has
 discovery searched this month?" or "which days deferred eligible roles by the
-quota?" in one pass. Like the dedup store and the reports, it's committed back
-by the scheduled CI run so history survives the fresh-checkout cloud runner.
+quota?" in one pass. Like the dedup store, it's tracked in git, for a copy
+kept there.
 
 Example queries::
 
@@ -69,10 +69,9 @@ from .sources.base import FetchResult, RawPosting
 #    against it to flag new, persistent and spiking warnings.
 SCHEMA_VERSION = 7
 RUNS_FILENAME = "runs.jsonl"
-# A practice run's record. runs.jsonl is tracked and appended to by the cloud
-# run, so a practice record there would sit in the history for good and make
-# a local copy diverge from the cloud's; this file is ignored (reports/*.json)
-# and replaced by each practice run.
+# A practice run's record. runs.jsonl is tracked and is the cadence's ledger,
+# so a practice record there would sit in the history for good; this file is
+# ignored (reports/*.json) and replaced by each practice run.
 PRACTICE_RECORD = "practice.json"
 
 

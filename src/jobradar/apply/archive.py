@@ -22,11 +22,11 @@ move to applications/archive/<folder>/, and any queue.txt line for their URL
 is removed. The archive stays committed to git so material can be reused for
 future applications.
 
-The policy sweep runs daily in CI (``python -m jobradar.apply --archive``, see
-.github/workflows/daily.yml) as well as on demand and implicitly after
-``--rav-filed``. Every input it reads is committed state, so a scheduled run
-sees exactly what a local one would — and the two age-based reasons below
-expire on their actual due date rather than on the next manual sweep.
+The policy sweep runs in the scheduled job (``python -m jobradar.apply
+--archive``, see schedule/job.py) as well as on demand and implicitly after
+``--rav-filed``. Every input it reads is on disk, so a scheduled run sees
+exactly what a typed one would — and the two age-based reasons below expire
+on their actual due date rather than on the next manual sweep.
 """
 
 from __future__ import annotations

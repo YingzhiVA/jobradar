@@ -79,8 +79,8 @@ def blocked_note(blocked_boards: list[str]) -> str:
         + ", ".join(blocked_boards)
         + ". Cloudflare's bot check, in front of these job sites, refused this "
         "run's requests, so their postings are missing from it. Waiting doesn't "
-        "help: the check goes by where a request comes from. It currently "
-        "refuses GitHub Actions' servers and answers most home connections."
+        "help: the check goes by where a request comes from. It refuses many "
+        "data-centre servers and answers most home connections."
     )
 
 

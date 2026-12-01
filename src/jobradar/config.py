@@ -16,8 +16,8 @@ from its neighbours in ``config/``:
   per-company config).
 
 Values were previously module constants spread across ``search/ranking.py``
-and a cron line in ``.github/workflows/daily.yml``, i.e. editable only by
-changing code. They now live in one file the user owns, and the pipeline reads
+and a cron line in a GitHub Actions workflow, i.e. editable only by changing
+code. They now live in one file the user owns, and the pipeline reads
 them from here.
 
 Loading follows ``archive.load_retention``'s contract — a missing file or a
@@ -310,12 +310,14 @@ class Schedule:
     """How often the search actually runs.
 
     The cadence is expressed as a minimum interval plus an allowed set of
-    weekdays, rather than as a cron line, because a GitHub Actions `cron:`
-    can't be read from a config file — the workflow fires every day and
-    jobradar.schedule decides whether that day is a run day. An interval
-    measured against the *last completed run* (rather than a modulo on the
-    calendar) also self-heals: if GitHub drops a Wednesday run, Thursday's is
-    already due, instead of the cadence staying stuck on the wrong parity.
+    weekdays, rather than as a cron line, because a scheduler's trigger (a
+    systemd timer, a Windows task, a launchd agent) can't read a
+    config file — the trigger fires every day and jobradar.schedule decides
+    whether that day is a run day. An interval measured against the *last
+    completed run* (rather than a modulo on the calendar) also self-heals: if
+    a Wednesday run is missed (the machine was off),
+    Thursday's is already due, instead of the cadence staying stuck on the
+    wrong parity.
     """
 
     frequency: str = DEFAULT_FREQUENCY
@@ -593,7 +595,8 @@ def load_search_settings(root: Path) -> SearchSettings:
         return SearchSettings.from_dict(data)
     except ConfigError as exc:
         # Re-raise with the file named, so the message is actionable on its own
-        # in a CI log where nothing else says which file is meant.
+        # in a scheduled run's failure notice, where nothing else says which
+        # file is meant.
         raise ConfigError(f"{path}: {exc}") from exc
 
 

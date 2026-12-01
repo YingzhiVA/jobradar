@@ -141,7 +141,7 @@ def test_summary_without_blocked_boards_lists_none():
 def test_markdown_explains_blocked_boards():
     md = render_markdown([_final()], RUN_DATE, blocked_boards=["Roche", "Novartis"])
     assert "2 boards could not be searched: Roche, Novartis" in md
-    assert "Cloudflare" in md and "GitHub Actions" in md
+    assert "Cloudflare" in md and "home connections" in md
     assert "Analytics Engineer" in md
 
 

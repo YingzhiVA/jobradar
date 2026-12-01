@@ -17,6 +17,7 @@ constants in this package.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import dataclasses
 import logging
 import os
@@ -27,6 +28,7 @@ import anthropic
 import yaml
 from dotenv import load_dotenv
 
+from .. import runlock
 from ..boards import load_companies
 from ..config import ConfigError, Sources, load_search_settings
 from .corroborate import corroborate
@@ -95,12 +97,8 @@ def _check_authentication(client: anthropic.Anthropic) -> None:
         client.models.list(limit=1)
     except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as exc:
         raise AuthenticationConfigError(
-            "Anthropic API authentication failed. Locally, check ANTHROPIC_API_KEY "
-            "in .env (or your `ant auth login` profile). In CI: with the "
-            "ANTHROPIC_API_KEY repo secret, check its value in the Claude Console; "
-            "with workload identity federation, the identity token was rejected — "
-            "check the federation rule's subject_prefix against the run's branch at "
-            "https://platform.claude.com/settings/workload-identity-federation?tab=history"
+            "Anthropic API authentication failed. Check ANTHROPIC_API_KEY in .env "
+            "(or your `ant auth login` profile) against the key in the Claude Console."
         ) from exc
     except TypeError as exc:
         # The SDK raises a client-side TypeError (not an API error) when no
@@ -108,11 +106,7 @@ def _check_authentication(client: anthropic.Anthropic) -> None:
         # `ant auth login` profile active.
         raise AuthenticationConfigError(
             "No Anthropic credentials configured. Set ANTHROPIC_API_KEY in .env, "
-            "or run `ant auth login`, then re-run. In CI this means neither the "
-            "ANTHROPIC_API_KEY repo secret nor the federation variables "
-            "(ANTHROPIC_FEDERATION_RULE_ID / ANTHROPIC_ORGANIZATION_ID / "
-            "ANTHROPIC_SERVICE_ACCOUNT_ID) resolved — set one of the two, see "
-            "docs/CLOUD.md."
+            "or run `ant auth login`, then re-run."
         ) from exc
 
 
@@ -283,9 +277,12 @@ def _fixture_postings() -> list[RawPosting]:
 def run(
     *, practice: bool = False, use_web_search: bool = True, respect_schedule: bool = False
 ) -> None:
+    # One real search at a time: two would both rewrite the seen store and the
+    # run record (runlock.py). A practice run writes neither, so it needs none.
+    lock = contextlib.nullcontext() if practice else runlock.held(ROOT, runlock.SEARCH, "a search")
     # Every warning the run logs is counted, for the run-health record and
     # the flags compared against earlier runs (search/run_health.py).
-    with counting_warnings() as warnings:
+    with lock, counting_warnings() as warnings:
         _run(
             practice=practice, use_web_search=use_web_search,
             respect_schedule=respect_schedule, warnings=warnings,
@@ -315,11 +312,10 @@ def _run(
         "on" if use_web_search and settings.sources.web_search.enabled else "off",
     )
 
-    # Only when asked (a machine-local cron, say): an invocation someone typed
-    # is a deliberate act and always runs, the same way a manual workflow
-    # dispatch does. The cloud schedule gates on jobradar.schedule in the
-    # workflow instead, so that a skipped day also skips the email and commit
-    # steps rather than just this one.
+    # Only when asked: an invocation someone typed is a deliberate act and
+    # always runs. The scheduled job (python -m jobradar.schedule run) asks
+    # jobradar.schedule before calling this instead, so that a skipped day also
+    # skips the steps after the search rather than just this one.
     if respect_schedule:
         # Uses the settings already loaded above rather than re-reading them, so
         # the cadence decision and the run can't be made against two different
@@ -607,6 +603,9 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(1) from exc
     except ConfigError as exc:
         logger.error("%s", exc)
+        raise SystemExit(1) from exc
+    except runlock.Busy as exc:
+        logger.error("%s Search again when it has finished.", exc)
         raise SystemExit(1) from exc
 
 

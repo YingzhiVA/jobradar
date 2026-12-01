@@ -54,12 +54,16 @@ uv run python -m jobradar.apply --mark-rejected 7
 uv run python -m jobradar.apply --mark-withdrawn 7
 uv run python -m jobradar.apply --mark-offer 7
 
-# Archive sweep on demand (the cloud run does this daily). With ids,
+# Archive sweep on demand (the scheduled job does this on every run). With ids,
 # archives those applications immediately:
 uv run python -m jobradar.apply --archive [7 ...]
 ```
 
 ## While it runs
+
+One command at a time changes `applications/`: a second one that would (a
+draft, a mark, PDFs, the archive sweep) says which is in progress and stops.
+`--lint` and the `--rav` printout only read, so they always run.
 
 Drafting one posting is a page fetch plus three to five model calls, and the
 writing ones are slow: a tailored CV and a cover letter is about 12k output
@@ -139,12 +143,12 @@ sync across machines.
 ## Archiving
 
 Outdated data moves out of the active views automatically, on the retention
-windows in `config/retention.yaml`, but stays committed in the repo:
+windows in `config/retention.yaml`, but stays in your copy:
 
 - Daily reports older than `reports_days` and seen-store entries older than
-  `seen_days` move to `reports/archive/` and `data/archive/`; the cloud run
-  does this via `python -m jobradar.archive` (safe to run locally, `--dry-run`
-  to preview).
+  `seen_days` move to `reports/archive/` and `data/archive/`; the scheduled
+  job does this via `python -m jobradar.archive` (safe to run by hand,
+  `--dry-run` to preview).
 - Applications move to `applications/archive/` once their outcome is recorded,
   or once they were submitted `ghosted_days` ago with no response; drafts
   never submitted expire after `stale_draft_days`. Archived folders keep all

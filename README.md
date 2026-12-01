@@ -90,12 +90,13 @@ your CV and your own words, not by job titles, so it works for a product
 manager, a lab technician or a controller alike. You need:
 
 - An **Anthropic API key** (Claude does the reading). Nothing is hosted;
-  the key stays on your machine or in your own GitHub repo.
+  the key stays on your machine.
 - A computer with **Windows, macOS or Linux**, and a terminal for the
   install, which is copy-paste; you don't need Python already. After that you
   can work from the browser page or stay in the terminal.
-- Optionally a **GitHub account**, so the search runs every morning in the
-  cloud and emails you, without your computer being on.
+- Optionally, a computer that is on most mornings: your computer's own
+  scheduler can then run the search and email you the matches
+  ([docs/SCHEDULE.md](docs/SCHEDULE.md)).
 
 If you are registered with a **RAV** (regional unemployment office), there is
 an optional mode that produces the monthly proof-of-applications table from
@@ -155,9 +156,8 @@ one, please say how it went in an
    Your copy is on your computer, and your CV and application drafts stay
    there. The last three lines are what let you take updates later without
    ever touching your own files (see [Getting updates](#getting-updates)).
-   No GitHub account is needed. For the daily run in the cloud you will put
-   the copy in a private repo of your own; [docs/CLOUD.md](docs/CLOUD.md)
-   shows how. It must be **private**, since it will hold your CV.
+   No GitHub account is needed. If you keep the copy in a repo of your own,
+   as a backup, make it **private**: it will hold your CV.
 2. **Install.** If you don't have [uv](https://docs.astral.sh/uv/) yet,
    install it once, with the line for your system:
 
@@ -270,7 +270,8 @@ one, please say how it went in an
    real runs before you trust the schedule.
 
 Everything else is optional and explained in the docs below: steering how
-many matches you see, the cloud schedule, the apply pipeline.
+many matches you see, running on a schedule with an email of the matches,
+the apply pipeline.
 
 ## Getting updates
 
@@ -341,7 +342,10 @@ you apply, so nothing is paid for twice.
   page, as an alternative to the terminal for daily use
 - [docs/SEARCH.md](docs/SEARCH.md) — the daily run: configuration dials, how
   a run works, the report and run log
-- [docs/CLOUD.md](docs/CLOUD.md) — the GitHub Actions schedule and email
+- [docs/SCHEDULE.md](docs/SCHEDULE.md) — running on a schedule on your
+  machine (Linux, macOS, Windows, WSL), the email, the monthly discovery
+- [docs/CLOUD.md](docs/CLOUD.md) — moving from the GitHub Actions schedule,
+  retired in 2.0, to your machine
 - [docs/APPLY.md](docs/APPLY.md) — drafting applications, linting, PDFs,
   outcomes, the optional RAV table
 - [docs/DISCOVERY.md](docs/DISCOVERY.md) — finding more companies to scan

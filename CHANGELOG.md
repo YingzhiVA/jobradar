@@ -4,6 +4,65 @@ What changed, newest first. Users run jobradar from a clone, so the practical
 way to get these is `git pull upstream master` (see docs/SETUP.md); the
 version numbers exist to give changes a name.
 
+## 2.0.0 — The schedule moves to your computer (2026-12-01)
+
+**If your copy used the cloud run (the GitHub Actions schedule), this update
+stops it.** Follow [docs/CLOUD.md](docs/CLOUD.md), which takes five steps
+and covers what to pull and push in which order. If you never set up the
+cloud run, nothing changes until you choose to schedule the search.
+
+- **The search runs on a schedule on your own computer.** One command
+  registers it with your computer's scheduler, on Windows, macOS, Linux or
+  WSL:
+
+  ```bash
+  uv run python -m jobradar.schedule install --practice   # a test first
+  uv run python -m jobradar.schedule install --time 07:30
+  ```
+
+  It starts every day at that time and searches on the days `schedule:` in
+  `config/search.yaml` allows. After the search it emails the matches and
+  archives old reports and applications, as the cloud run did. Once a
+  month it also runs the company discovery and the board check, and emails
+  a summary of both. See [docs/SCHEDULE.md](docs/SCHEDULE.md).
+- **The cloud run is gone.** Since mid-November 2026, Cloudflare refuses
+  most Workday boards (Roche, Novartis, Swisscom, ABB and others) when the
+  request comes from GitHub's servers, so a cloud run missed them every day.
+  A home connection reaches them. The two workflows (`daily.yml`,
+  `discover.yml`) are removed, along with the instructions for them.
+- **A missed start is caught up.** If the computer was off or asleep at the
+  set time, the job starts when it is back, but never before the set time.
+  Right after a wake it waits up to five minutes for the network.
+- **`schedule status` tells you how it's going:**
+  - whether the schedule is installed, and at what time;
+  - when it last started, and whether that start went well;
+  - when it starts next, and the date of the last search on record.
+
+  The setup check (`python -m jobradar.doctor`, also on the browser page)
+  shows the same in one line. It warns when the last start failed, or when
+  the test entry is still installed. `schedule remove` takes the schedule
+  away. `schedule show` prints the entry instead of installing it, for
+  setting it up by hand.
+- **Failures come by email.** When a step of a scheduled run fails, a short
+  email names the step, the error and what didn't run after it, as long as
+  `SMTP_USER` and `SMTP_PASS` are in `.env`. On your computer nothing else
+  would tell you: a scheduled run has no window to look at.
+- **The test entry checks the scheduler.** `install --practice` starts a
+  practice run through the scheduler at once and sends a test email. The
+  end of `reports/practice.md` then says whether the email went out, and
+  where. After that, `install` puts the real schedule in its place.
+- **One search at a time.** A search started from a terminal or the
+  browser page while another search, or the scheduled run, is still going
+  now says which run is in progress and stops. Two searches at once both
+  rewrote the seen postings and the run record. The same goes for apply
+  commands that change applications, and for the archive sweep. A practice
+  run can still run alongside.
+- **The email settings live in `.env`** (see `.env.example`), and so does
+  `JOBRADAR_CATALOG_MARKETS`, for whoever maintains `config/boards/`. The
+  report and email no longer say that the bot check refuses GitHub Actions.
+  They now say that it refuses many data-centre servers and answers most
+  home connections.
+
 ## 1.43.0 — One name for the practice run (2026-12-01)
 
 - **The practice run has one name: `--practice`.**

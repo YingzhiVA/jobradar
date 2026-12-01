@@ -139,8 +139,7 @@ class App:
 
     @staticmethod
     def _plain(check: dict) -> dict:
-        """The doctor writes for someone at a terminal who may be setting up a
-        cloud run. The one message every newcomer can meet is put in the
+        """The doctor writes for someone at a terminal. The one message every newcomer can meet is put in the
         page's terms; the rest read well enough as they are."""
         if check["name"] == "Anthropic credentials" and check["level"] == doctor.FAIL:
             check["message"] = (

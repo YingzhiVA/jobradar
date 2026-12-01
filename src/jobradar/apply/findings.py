@@ -3,10 +3,8 @@
 Postings that surfaced in a daily report already carry a Sonnet write-up,
 scores, and a best-fit CV choice - reusing that means the apply pipeline
 skips its own scoring call and grounds the tailoring in analysis the user
-has already read. The daily CI workflow force-adds reports/*.md past the
-.gitignore rule, so the reports are normally present on every machine (after
-a pull); still, this is best-effort enrichment: a URL with no finding just
-goes through the fresh scoring path instead.
+has already read. Best-effort enrichment: a URL with no finding (its report
+archived, or never in one) just goes through the fresh scoring path instead.
 """
 
 from __future__ import annotations

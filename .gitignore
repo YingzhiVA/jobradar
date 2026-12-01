@@ -30,3 +30,8 @@ PLAN.md
 # Local analysis scratch: scoring evaluation, one-off scripts, replicate data.
 # Not part of the tool; never shipped.
 dev/
+
+# Locks one jobradar run takes so a second can't write the same files at
+# once (src/jobradar/runlock.py). The OS holds the lock; the file only names
+# the last holder.
+data/*.lock
