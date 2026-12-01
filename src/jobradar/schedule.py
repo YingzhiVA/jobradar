@@ -49,7 +49,7 @@ RUNS_FILENAME = "runs.jsonl"
 
 
 def is_practice_run(record: dict) -> bool:
-    """A practice run (--dry-run) scores made-up postings and is not a day's
+    """A practice run (--practice) scores made-up postings and is not a day's
     run. Practice runs now write reports/practice.json, not the ledger, but a
     ledger from before that still holds them: known by their only source,
     "fixture" (or the "practice" flag the record in practice.json carries)."""

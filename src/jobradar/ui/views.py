@@ -86,7 +86,7 @@ def _last_run(root: Path) -> dict | None:
         "scored": funnel.get("scored"),
         "surfaced": funnel.get("surfaced"),
         "failed_sources": record.get("failed_sources") or [],
-        # A practice run (--dry-run) scores made-up postings; its report is
+        # A practice run (--practice) scores made-up postings; its report is
         # reports/practice.md, shown apart from the real ones.
         "practice": is_practice_run(record),
     }

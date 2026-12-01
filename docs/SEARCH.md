@@ -79,13 +79,16 @@ rank, write up, report. This page covers how to steer it and what it does.
 ## Run
 
 ```bash
-# A practice run: three made-up postings scored against your real profile.
-# Still makes real LLM calls. It shows every sample it scores, even one below
-# your score floors, and says which a real search would have left out. Its report is reports/practice.md and its run
-# record reports/practice.json (both replaced each time, neither tracked); it
-# marks nothing as seen, writes no latest.json and adds nothing to runs.jsonl,
-# so it can be repeated and never stands in for a real day's run.
-uv run python -m jobradar.search.main --dry-run
+# A practice run: three made-up sample postings scored against your real
+# profile, instead of the live sources. Still makes real Claude calls (a few
+# cents). It shows every sample it scores, even one below your score floors,
+# and says which a real search would have left out. Its report is
+# reports/practice.md and its run record reports/practice.json (both replaced
+# each time, neither tracked); it marks nothing as seen, writes no
+# latest.json and adds nothing to runs.jsonl, so it can be repeated and never
+# stands in for a real day's run. (Until 1.43 this was --dry-run, which
+# still works.)
+uv run python -m jobradar.search.main --practice
 
 # A real run against your configured sources.
 uv run python -m jobradar.search.main
