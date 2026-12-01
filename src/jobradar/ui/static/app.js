@@ -809,7 +809,7 @@ function workflow(o, check) {
         command: `${PY} -m jobradar.search.main`,
         ...(o.setup.ready && (!run || run.practice) ? { state: "act", pill: "Next" } : { state: "info", pill: run ? `Last run ${run.date}${run.practice ? " (practice)" : ""}` : o.setup.ready ? "Not run yet" : "After setup" }),
         action: "search", button: "Search now",
-        extra: { label: "Practice run", action: "practice", title: PRACTICE_TITLE, command: `${PY} -m jobradar.search.main --dry-run` } },
+        extra: { label: "Practice run", action: "practice", title: PRACTICE_TITLE, command: `${PY} -m jobradar.search.main --practice` } },
       { title: "Review the matches", what: "A handful per run, each with both scores, why it fits, and how to tailor your application. A run with no matches is normal.",
         detail: o.report_date ? `Newest report: ${o.report_date}. ${n(o.reports, "report", "reports")} not yet archived.` : "",
         // Never "waiting for you": nothing records that a match was read, so

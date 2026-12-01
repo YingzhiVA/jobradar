@@ -60,7 +60,7 @@ class Action:
 
 
 ACTIONS: dict[str, Action] = {
-    "search_practice": Action("Practice run on sample postings", SEARCH, lambda p: ["--dry-run"]),
+    "search_practice": Action("Practice run on sample postings", SEARCH, lambda p: ["--practice"]),
     "search": Action("Searching for new postings", SEARCH, lambda p: []),
     "draft": Action(
         "Drafting an application", APPLY,

@@ -4,6 +4,19 @@ What changed, newest first. Users run jobradar from a clone, so the practical
 way to get these is `git pull upstream master` (see docs/SETUP.md); the
 version numbers exist to give changes a name.
 
+## 1.43.0 — One name for the practice run (2026-12-01)
+
+- **The practice run has one name: `--practice`.**
+  `python -m jobradar.search.main --practice` scores three made-up sample
+  postings against your real profile, with real Claude calls (a few cents),
+  and changes nothing a real run relies on. The browser page and its report
+  (`reports/practice.md`) already called it a practice run; only the command
+  line called it `--dry-run`. A dry run usually means "show what would
+  change, change nothing", which is what `jobradar.archive --dry-run` and
+  `jobradar.evidence --dry-run` do, so the name now stays with those.
+  `--dry-run` still works for the search, so a command you wrote down keeps
+  working.
+
 ## 1.42.0 — Run health first in the email (2026-11-27)
 
 - **The email starts with run health.** Failed sources, boards that a bot

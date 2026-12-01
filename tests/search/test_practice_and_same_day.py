@@ -144,7 +144,7 @@ def test_a_practice_record_alone_is_the_last_run(tmp_path):
 
 @pytest.fixture
 def practice_root(tmp_path, monkeypatch):
-    """Just enough of an instance for search.main.run(dry_run=True) to reach
+    """Just enough of an instance for search.main.run(practice=True) to reach
     the end without a model call: no posting passes the location prefilter."""
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / "search.yaml").write_text("{}\n", encoding="utf-8")
@@ -164,8 +164,8 @@ def practice_root(tmp_path, monkeypatch):
 
 def test_a_practice_run_leaves_real_state_alone(practice_root):
     seen = practice_root / "data" / "seen_postings.json"
-    search_main.run(dry_run=True)
-    search_main.run(dry_run=True)  # repeatable: the samples are new every time
+    search_main.run(practice=True)
+    search_main.run(practice=True)  # repeatable: the samples are new every time
 
     reports = practice_root / "reports"
     assert (reports / PRACTICE_REPORT).exists()
@@ -200,7 +200,7 @@ def test_a_practice_run_shows_samples_below_your_floors_and_says_so(practice_roo
         search_main, "write_rationales",
         lambda ranked, profile, client: [FinalPosting(scored=r.scored, tier=r.tier, writeup="Why.") for r in ranked],
     )
-    search_main.run(dry_run=True)
+    search_main.run(practice=True)
 
     (sample,) = views.parse_report((practice_root / "reports" / PRACTICE_REPORT).read_text(encoding="utf-8"))
     assert (sample["skill_score"], sample["interest_score"]) == (100, 35)
@@ -240,3 +240,31 @@ def test_a_warning_on_three_real_runs_in_a_row_is_flagged_in_the_report_and_emai
     )
     [report] = reports.glob("20*.md")
     assert report.read_text().count("## Run health") == 1  # the third run only
+
+
+# ── the command line ─────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("flag", ["--practice", "--dry-run"])
+def test_practice_flag_and_its_old_name(monkeypatch, flag):
+    # --dry-run was its name until 1.43: still accepted, so commands typed
+    # from memory or written down keep working.
+    seen = {}
+    monkeypatch.setattr(search_main, "run", lambda **kw: seen.update(kw))
+    search_main.main([flag])
+    assert seen["practice"] is True
+
+
+def test_a_real_run_is_not_a_practice_run(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(search_main, "run", lambda **kw: seen.update(kw))
+    search_main.main([])
+    assert seen["practice"] is False
+
+
+def test_help_names_only_the_practice_flag(capsys):
+    with pytest.raises(SystemExit):
+        search_main.main(["--help"])
+    out = capsys.readouterr().out
+    assert "--practice" in out
+    assert "--dry-run" not in out

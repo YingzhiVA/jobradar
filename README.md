@@ -254,16 +254,17 @@ one, please say how it went in an
    looks for roles that fit your profile at any company, so matches can come
    from companies you never listed; each match says where it was found.
    With no boards chosen, only the web search runs.
-8. **Check the setup**, then do a dry run (real Claude calls on sample
-   postings, no live sources), then a real one:
+8. **Check the setup**, then do a practice run (three made-up sample
+   postings instead of the live sources, real Claude calls, a few cents),
+   then a real one:
 
    ```bash
    uv run python -m jobradar.doctor
-   uv run python -m jobradar.search.main --dry-run
+   uv run python -m jobradar.search.main --practice
    uv run python -m jobradar.search.main
    ```
 
-   The report lands in `reports/<date>.md`; the dry run's goes to
+   The report lands in `reports/<date>.md`; the practice run's goes to
    `reports/practice.md`, and it changes nothing a real run relies on or
    that git tracks. Read a few
    real runs before you trust the schedule.

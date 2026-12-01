@@ -94,7 +94,7 @@ def test_one_job_at_a_time_and_it_can_be_stopped(runner):
 
 def test_the_command_is_shown_as_the_docs_write_it(monkeypatch):
     monkeypatch.setattr(jobs, "PYTHON_SHOWN", jobs.python_shown("posix", uv=False))
-    assert jobs.shown("search_practice", {}) == "./.venv/bin/python -m jobradar.search.main --dry-run"
+    assert jobs.shown("search_practice", {}) == "./.venv/bin/python -m jobradar.search.main --practice"
     assert jobs.shown("draft", {"url": "https://jobs.example.ch/1?a=b&c=d", "full": True}) == (
         "./.venv/bin/python -m jobradar.apply --url 'https://jobs.example.ch/1?a=b&c=d' --full"
     )
@@ -104,7 +104,7 @@ def test_the_command_is_shown_as_the_docs_write_it(monkeypatch):
 def test_windows_is_shown_its_own_venv_path_unquoted(monkeypatch):
     # Unquoted: PowerShell won't run a quoted path without `&` in front.
     monkeypatch.setattr(jobs, "PYTHON_SHOWN", jobs.python_shown("nt", uv=False))
-    assert jobs.shown("search_practice", {}) == r".\.venv\Scripts\python -m jobradar.search.main --dry-run"
+    assert jobs.shown("search_practice", {}) == r".\.venv\Scripts\python -m jobradar.search.main --practice"
     assert jobs.python_shown("posix", uv=False) == "./.venv/bin/python"
 
 

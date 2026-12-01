@@ -3,9 +3,9 @@ filters -> score -> rank -> write-up -> report.
 
 Usage:
     python -m jobradar.search.main                  # real run against configured sources
-    python -m jobradar.search.main --dry-run         # seeded fixture postings instead of live sources,
-                                               # but still real LLM calls — use this first to
-                                               # validate the pipeline before touching live APIs.
+    python -m jobradar.search.main --practice        # a practice run: three made-up sample postings
+                                               # instead of live sources, but real LLM calls (a few
+                                               # cents); changes nothing a real run relies on.
     python -m jobradar.search.main --no-web-search   # skip the web_search fallback/discovery source
     python -m jobradar.search.main --respect-schedule # no-op unless config/search.yaml says today is a run day
 
@@ -241,7 +241,7 @@ def _drop_uncorroborated(postings: list[RawPosting]) -> tuple[list[RawPosting], 
 
 
 def _fixture_postings() -> list[RawPosting]:
-    """A small, fixed set of fake postings for --dry-run: one that should
+    """A small, fixed set of fake postings for --practice: one that should
     clear the hard filters and reach scoring, one that should be dropped on
     location, and one remote one to exercise that path too.
     """
@@ -281,19 +281,19 @@ def _fixture_postings() -> list[RawPosting]:
 
 
 def run(
-    *, dry_run: bool = False, use_web_search: bool = True, respect_schedule: bool = False
+    *, practice: bool = False, use_web_search: bool = True, respect_schedule: bool = False
 ) -> None:
     # Every warning the run logs is counted, for the run-health record and
     # the flags compared against earlier runs (search/run_health.py).
     with counting_warnings() as warnings:
         _run(
-            dry_run=dry_run, use_web_search=use_web_search,
+            practice=practice, use_web_search=use_web_search,
             respect_schedule=respect_schedule, warnings=warnings,
         )
 
 
 def _run(
-    *, dry_run: bool, use_web_search: bool, respect_schedule: bool, warnings: WarningCounter
+    *, practice: bool, use_web_search: bool, respect_schedule: bool, warnings: WarningCounter
 ) -> None:
     load_dotenv(ROOT / ".env")
 
@@ -346,7 +346,7 @@ def _run(
     cvs, identity, stories = load_profile(ROOT / "profile")
     profile_block = build_profile_block(cvs, identity, stories)
 
-    if dry_run:
+    if practice:
         fetch_results = [FetchResult("fixture", _fixture_postings())]
     else:
         # Read before fetching, not after: the per-posting board connectors skip
@@ -403,7 +403,7 @@ def _run(
         # A practice run neither reads nor updates what real runs have seen:
         # its made-up postings are new every time, so it can be repeated, and
         # nothing about them reaches a real run.
-        unseen = postings if dry_run else seen_store.filter_unseen(postings)
+        unseen = postings if practice else seen_store.filter_unseen(postings)
         logger.info("%d/%d postings are new", len(unseen), len(postings))
 
         # Drop postings with no identifiable employer (e.g. web_search's
@@ -464,7 +464,7 @@ def _run(
         # The report says which ones a real search would have left out.
         ranked = select_with_settings(
             scored,
-            dataclasses.replace(thresholds, min_skill=0, min_interest=0) if dry_run else thresholds,
+            dataclasses.replace(thresholds, min_skill=0, min_interest=0) if practice else thresholds,
             output,
         )
         finals = write_rationales(ranked, profile_block, client) if ranked else []
@@ -477,9 +477,9 @@ def _run(
         # postings seen) are not counted. A practice run's made-up postings
         # say nothing about the real pipeline, so it flags nothing and
         # records no warnings.
-        health_warnings = [] if dry_run else warnings.snapshot()
+        health_warnings = [] if practice else warnings.snapshot()
         health_flags = (
-            [] if dry_run
+            [] if practice
             else assess(health_warnings, load_history(ROOT / "reports" / RUNS_FILENAME))
         )
         for flag in health_flags:
@@ -493,8 +493,8 @@ def _run(
             degraded=degraded,
             failed_sources=failed_sources,
             blocked_boards=blocked_boards,
-            practice=dry_run,
-            floors=(thresholds.min_skill, thresholds.min_interest) if dry_run else None,
+            practice=practice,
+            floors=(thresholds.min_skill, thresholds.min_interest) if practice else None,
             health=health_flags,
         )
 
@@ -512,9 +512,9 @@ def _run(
         # later runs before being written off; see ranking.near_floor_ids.
         near_floor = near_floor_ids(scored, thresholds.min_skill, thresholds.min_interest)
         to_mark_seen = [p for p in unseen if p.id not in leave_unmarked]
-        if not dry_run:
+        if not practice:
             seen_store.mark_seen(to_mark_seen, tier_by_id, retryable_ids=near_floor)
-        if near_floor and not dry_run:
+        if near_floor and not practice:
             logger.info(
                 "%d posting(s) scored just under the floor and will be scored again",
                 len(near_floor),
@@ -555,7 +555,7 @@ def _run(
             min_interest=thresholds.min_interest,
             health_warnings=health_warnings,
         )
-        if dry_run:
+        if practice:
             runs_path = write_practice_record(run_record, ROOT / "reports")
         else:
             runs_path = append_run_record(run_record, ROOT / "reports")
@@ -570,10 +570,17 @@ def _run(
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--dry-run",
+        "--practice",
         action="store_true",
-        help="Use seeded fixture postings instead of fetching live sources (still makes real LLM calls).",
+        help=(
+            "A practice run: three made-up sample postings instead of the live sources. "
+            "Makes real Claude calls (a few cents) and changes nothing a real run relies on."
+        ),
     )
+    # Its name until 1.43. Not a dry run in the usual sense (it makes real
+    # calls and writes a report), so it is no longer shown, but kept working
+    # for commands typed from memory or written down.
+    parser.add_argument("--dry-run", dest="practice", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument(
         "--no-web-search",
         action="store_true",
@@ -591,7 +598,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     try:
         run(
-            dry_run=args.dry_run,
+            practice=args.practice,
             use_web_search=not args.no_web_search,
             respect_schedule=args.respect_schedule,
         )

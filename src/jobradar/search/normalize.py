@@ -5,7 +5,7 @@ fields that actually drive hard filtering (employment_pct,
 office_days_per_week) are still unknown after that does this fall back to
 one small Haiku 5.5 extraction call per posting — and only if an Anthropic
 client was supplied (callers that don't have/want to spend API calls, e.g.
-tests or a quick dry run, can pass client=None and just get the heuristic
+tests or a quick check without API calls, can pass client=None and just get the heuristic
 result).
 """
 
