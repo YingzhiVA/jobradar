@@ -67,7 +67,7 @@ from ..llm import model_for, web_search_tool_type
 from ..markets import CH, MARKETS, Market
 from ..matching import load_profile
 from ..search.sources.backoff import polite_client
-from ..search.sources.company_pages import join_jobs_page, parse_join_company
+from ..search.sources.company_pages import parse_join_company, parse_join_jobs
 from ..search.sources.web_search import _extract_json
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -108,10 +108,11 @@ _SUGGESTIONS_PATH = ROOT / "data" / "discovered_companies.yaml"
 _SEED_PATH = ROOT / "config" / "seed_companies.txt"
 
 # Personio is an XML feed (not JSON) — handled specially in probe_company.
-# join is an HTML careers page (its company data is embedded Next.js JSON,
-# not a plain REST response) — also handled specially, via parse_join_company,
-# plus a second call to confirm the company has any ads at all: join.com serves
-# a profile page even for non-customers, so the page's existence proves nothing.
+# join is an HTML careers page (its company data and job list are embedded
+# JSON, not a plain REST response) — also handled specially, via
+# parse_join_company, and the page's job list must have at least one ad:
+# join.com serves a profile page even for non-customers, so the page's
+# existence proves nothing.
 # SmartRecruiters is probed last: unlike the others, its API returns HTTP 200
 # for *any* slug (with totalFound=0 for non-existent companies), so it must be
 # validated on totalFound, not status — see probe_company.
@@ -237,8 +238,8 @@ def probe_company(
                     return CompanyMatch(name=company_name, ats=ats, slug=slug)
                 continue
 
-            # join is an HTML page with the company data embedded as Next.js
-            # JSON — validate and short-circuit here too.
+            # join is an HTML page with the company data and the first page of
+            # its job list embedded as JSON — validate and short-circuit here too.
             if ats == "join":
                 company = parse_join_company(resp.text)
                 if company is None:
@@ -247,10 +248,7 @@ def probe_company(
                 # companies that aren't customers (Swisscom has a join profile
                 # with no ads while its real board is Workday). So require at
                 # least one actual ad, same as every other ATS here.
-                try:
-                    if not join_jobs_page(client, company["id"]).get("items"):
-                        continue
-                except (httpx.HTTPError, KeyError, ValueError):
+                if not parse_join_jobs(resp.text).get("items"):
                     continue
                 return CompanyMatch(
                     name=company_name, ats=ats, slug=slug, verified_company_name=company.get("name")

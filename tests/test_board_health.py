@@ -45,6 +45,13 @@ def test_lausanne_counts_as_switzerland():
     assert classify([_posting("Lausanne")], "ashby", CH)[0] == HEALTHY
 
 
+def test_plan_les_ouates_counts_as_geneva():
+    # SpineArt's board writes it without hyphens and without a country.
+    for spelling in ("Plan les Ouates", "Plan-les-Ouates, Switzerland"):
+        assert CH.region_in(spelling) == "Geneva"
+    assert classify([_posting("Plan les Ouates")], "bamboohr", CH)[0] == HEALTHY
+
+
 def test_a_board_posting_only_elsewhere_is_off_market_with_examples():
     postings = [_posting("London, UK"), _posting("New York"), _posting("London, UK"), _posting("Paris"), _posting("Berlin")]
     assert classify(postings, "ashby", CH) == (OFF_MARKET, 5, 0, ["London, UK", "New York", "Paris"])

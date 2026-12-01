@@ -33,6 +33,8 @@ from pathlib import Path
 import markdown
 from dotenv import load_dotenv
 
+from .run_health import readable, subjects_beyond
+
 logger = logging.getLogger(__name__)
 
 _URL_RE = re.compile(r"(?<![<(\[])https?://[^\s<>\"')\]]+")
@@ -119,15 +121,16 @@ def _health_section(summary: dict) -> list[str]:
     if health:
         lines.append("Warnings worth a look (details at the end of the day's report):")
         for flag in health:
+            message = readable(flag.get("template") or "", flag.get("example") or "")
             if flag.get("kind") == "persistent":
-                about = ", ".join((flag.get("subjects") or [])[:3])
+                about = ", ".join(subjects_beyond(message, flag.get("subjects") or [])[:3])
                 lines.append(
-                    f"- {flag.get('runs')} runs in a row: {flag.get('template')}"
-                    + (f" (for {about})" if about else "")
+                    f"- {flag.get('runs')} runs in a row: {message}"
+                    + (f" (also for {about})" if about else "")
                 )
             else:
                 count = flag.get("count") or 0
-                lines.append(f"- New: {flag.get('template')} ({count} time{'s' if count != 1 else ''})")
+                lines.append(f"- New: {message} ({count} time{'s' if count != 1 else ''})")
         lines.append("")
     return ["## Run health", "", *lines] if lines else []
 

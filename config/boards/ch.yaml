@@ -7,14 +7,14 @@
 #
 # Sections, in this order (boards in each):
 #   Big tech & AI labs (1) — Swiss research centres of global firms; Google,
-#     NVIDIA, Anthropic, Databricks and OpenAI are in global.yaml
+#     NVIDIA, Anthropic, Databricks, OpenAI and Hugging Face are in global.yaml
 #   AI & data products (9) — Swiss start-ups and scale-ups selling AI or data
 #   Software, SaaS & telecom (9)
-#   Consulting & IT services (8)
+#   Consulting & IT services (7)
 #   Banking, insurance & finance data (10) — Schroders and Partners Group
 #     are in global.yaml
-#   Pharma & biotech (5)
-#   Medtech & digital health (8)
+#   Pharma & biotech (4) — Lonza is in global.yaml
+#   Medtech & digital health (8) — SpineArt is in global.yaml
 #   Robotics, drones & aerospace (13)
 #   Industry, hardware & quantum (10)
 #   Property & climate (6)
@@ -135,10 +135,6 @@ boards:
   - name: ELCA
     ats: oracle
     slug: "iaaras.fa.ocs.oraclecloud.com:CX_1"
-  # Danish-HQ with a Zurich office.
-  - name: Trifork
-    ats: teamtailor
-    slug: trifork
   # Zurich-HQ software engineering firm (G+D group), with Winterthur and
   # Balkan/German offices on the same board.
   - name: Netcetera
@@ -265,10 +261,6 @@ boards:
   - name: Takeda
     ats: workday
     slug: takeda:wd502:External
-  # Basel-based pharma/biotech CDMO.
-  - name: Lonza
-    ats: smartrecruiters
-    slug: lonza
 
   # ── Medtech & digital health ───────────────────────────────────────────────
   # Sonova (Phonak etc.). careers.sonova.com is a Phenom front-end for the US;

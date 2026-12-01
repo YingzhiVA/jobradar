@@ -4,6 +4,46 @@ What changed, newest first. Users run jobradar from a clone, so the practical
 way to get these is `git pull upstream master` (see docs/SETUP.md); the
 version numbers exist to give changes a name.
 
+## 2.1.0 — Boards read again after a discovery (2026-12-01)
+
+- **join.com boards are read again.** join.com took down the public list of
+  a company's jobs, so every join board failed (Optiml read as "404") and
+  discovery could not find any join company. The jobs are now read from the
+  company's own careers page, all pages of it, and their locations keep the
+  country. Nothing to edit.
+- **Workable boards no longer read as unreachable after a discovery.**
+  Discovery tries many guessed company names on Workable, and after a few
+  misses Workable refuses every request from your address for a while,
+  real boards included. The monthly board check ran right after discovery
+  and found every Workable board unreachable. It now runs first. A refusal
+  that says "retry after 0 seconds", as Workable's does, now gets the usual
+  waits of 5, 15 and 45 seconds instead of three instant retries.
+- **ETH postings are scored on their full text.** The ETH board's postings
+  were scored on a one-line summary of their listing (title, workload,
+  place, unit). Some came back unscored, and an unscored posting is tried
+  again on every run, at two scoring calls each. Each new ETH posting's own
+  page is now read for its description: one more request per new posting.
+- **Run health reads as real messages.** Each warning in the report and the
+  email now shows a message the run logged, with its names and numbers
+  filled in, instead of the template behind it (`Scoring attempt %d/%d
+  returned nothing usable for %s`).
+- **Remote Workable roles count as remote**, so `remote: anywhere` keeps
+  them (Hugging Face's "EMEA Remote" roles, for example).
+- **Plan-les-Ouates is resolved to Geneva without a model call**, like
+  Lausanne or Baar.
+- **The shared list:**
+  - **New:** Hugging Face (remote roles only, no Swiss office) and SpineArt
+    (spinal implants, Plan-les-Ouates GE).
+  - **Lonza is found on its real board.** Its SmartRecruiters account only
+    lists a few US plant roles; its careers site is a Workday board with
+    over 200 Swiss postings (Visp, Stein AG, Basel). If you scan Lonza by
+    name, the pull switches it; nothing to edit. Your next run treats those
+    postings as new, once, and scores the ones in your cantons.
+  - **Trifork is no longer in the shared list.** Its board lists only UK
+    roles, and the group posts elsewhere, with no Swiss openings. If you
+    selected it, the doctor now reports "Trifork: not in config/boards/…":
+    delete that line from your `companies.yaml`.
+
 ## 2.0.0 — The schedule moves to your computer (2026-12-01)
 
 **If your copy used the cloud run (the GitHub Actions schedule), this update

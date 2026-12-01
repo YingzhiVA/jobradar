@@ -47,6 +47,16 @@ def test_retry_after_seconds_is_honoured():
     assert slept == [2.0]
 
 
+def test_a_retry_after_of_zero_gets_the_usual_delays():
+    # Workable answers every 429 with "Retry-After: 0" while its block lasts
+    # 15 seconds or more; taken literally, the three retries went out at once
+    # and 7 Workable boards read as unreachable (2026-12-01).
+    transport, _, slept = _transport([(429, {"Retry-After": "0"}, b"")] * 2 + [(200, {}, b"")])
+    with httpx.Client(transport=transport) as client:
+        assert client.get("https://apply.workable.com/api/v1/widget/accounts/acme").status_code == 200
+    assert slept == [5.0, 15.0]
+
+
 def test_after_three_retries_the_refusal_is_returned_and_the_board_skipped_as_before():
     transport, seen, slept = _transport([(429, {}, b"")] * 4)
     with httpx.Client(transport=transport) as client:

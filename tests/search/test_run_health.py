@@ -177,9 +177,30 @@ def test_the_report_gets_a_run_health_section_only_when_something_is_flagged():
     assert "Run health" not in quiet
     report = render_markdown([], date(2026, 11, 26), health=_flags())
     assert "## Run health" in report
-    assert "**New:** `liveness: %s answered 403; keeping it as unverified`" in report
-    assert f"**3 runs in a row:** `{_SCORING}` (jobradar.matching) for `{_LEGARTIS}`" in report
-    assert "**More than usual:** `Giving up on retries for %s`" in report and "usually 1." in report
+    # Each line leads with a message the run logged, placeholders filled in;
+    # the bare template read like a broken message (2026-12-01).
+    assert (
+        "**New** (jobradar.search.liveness), 1 time: `liveness: https://www.personio.com/ answered 403`"
+        in report
+    )
+    assert f"**3 runs in a row** (jobradar.matching) for `{_LEGARTIS}`: `Scoring attempt 2/2 …`" in report
+    assert "**More than usual** (jobradar.search.sources.backoff), 30 times, usually 1: `Giving up on retries for …`" in report
+    assert "%s" not in report and "%d" not in report
+
+
+def test_a_subject_the_message_already_names_is_not_listed_again():
+    flag = Flag(PERSISTENT, "jobradar.matching", _SCORING, 2,
+                "Scoring attempt 2/2 returned nothing usable for " + _LEGARTIS, [_LEGARTIS], runs=3)
+    report = render_markdown([], date(2026, 11, 26), health=[flag])
+    assert f"**3 runs in a row** (jobradar.matching): `Scoring attempt 2/2 returned nothing usable for {_LEGARTIS}`" in report
+
+
+def test_readable_fills_placeholders_only_when_there_is_no_example():
+    assert run_health.readable(_SCORING, "Scoring attempt 1/2 returned nothing usable for x") == (
+        "Scoring attempt 1/2 returned nothing usable for x"
+    )
+    assert run_health.readable(_SCORING) == "Scoring attempt …/… returned nothing usable for …"
+    assert run_health.readable("Took %5.1fs for %(n)s, 100%% done") == "Took …s for …, 100% done"
 
 
 def test_the_run_health_section_ends_the_last_match_for_the_report_parser():
@@ -195,8 +216,8 @@ def test_the_email_names_new_and_newly_persistent_warnings_but_not_spikes():
     summary = render_summary([], date(2026, 11, 26), health=_flags())
     assert should_send(summary)  # a quiet day, but worth an interruption
     _, body = build_message(summary)
-    assert "New: liveness: %s answered 403; keeping it as unverified (1 time)" in body
-    assert f"3 runs in a row: {_SCORING} (for {_LEGARTIS})" in body
+    assert "New: liveness: https://www.personio.com/ answered 403 (1 time)" in body
+    assert f"3 runs in a row: Scoring attempt 2/2 … (also for {_LEGARTIS})" in body
     assert "Giving up on retries" not in body
 
 

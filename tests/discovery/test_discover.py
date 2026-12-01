@@ -27,8 +27,6 @@ class _FakeResponse:
         return self._json_data
 
     def raise_for_status(self):
-        # probe_company branches on status_code itself, but the join probe goes
-        # through join_jobs_page, which uses httpx's raise_for_status idiom.
         if self.status_code >= 400:
             raise httpx.HTTPStatusError("error", request=None, response=None)
 
@@ -43,13 +41,14 @@ class _FakeClient:
         self._responses = responses
 
     def get(self, url: str, params: dict | None = None) -> _FakeResponse:
-        # join's probe passes params (page/pageSize); key those off the bare URL.
         return self._responses.get(url, _FakeResponse(404))
 
 
-def _join_page(company: dict) -> _FakeResponse:
-    """A join.com company page, whose data lives in an embedded Next.js blob."""
-    payload = {"props": {"pageProps": {"initialState": {"company": company}}}}
+def _join_page(company: dict, items: list | None = None) -> _FakeResponse:
+    """A join.com company page, whose company and first page of jobs live in
+    an embedded Next.js blob."""
+    jobs = {"items": items or [], "pagination": {"pageCount": 1 if items else 0}}
+    payload = {"props": {"pageProps": {"pageData": {"company": company, "jobs": jobs}}}}
     return _FakeResponse(
         200,
         text='<html><script id="__NEXT_DATA__" type="application/json">'
@@ -184,10 +183,7 @@ def test_probe_company_finds_join_match_when_the_company_has_ads():
     fake_client = _FakeClient(
         {
             "https://join.com/companies/acme": _join_page(
-                {"id": 42, "name": "Acme AG", "domain": "acme"}
-            ),
-            "https://join.com/api/public/companies/42/jobs": _FakeResponse(
-                200, {"items": [{"id": 1, "title": "PM"}], "pagination": {"pageCount": 1}}
+                {"id": 42, "name": "Acme AG", "domain": "acme"}, [{"id": 1, "title": "PM"}]
             ),
         }
     )
@@ -206,9 +202,6 @@ def test_probe_company_rejects_join_company_page_with_no_ads():
             "https://join.com/companies/acme": _join_page(
                 {"id": 42, "name": "Acme AG", "domain": "acme"}
             ),
-            "https://join.com/api/public/companies/42/jobs": _FakeResponse(
-                200, {"items": [], "pagination": {"rowCount": 0, "pageCount": 0}}
-            ),
         }
     )
     assert probe_company("Acme", fake_client) is None
@@ -221,9 +214,6 @@ def test_probe_company_adless_join_page_does_not_shadow_a_real_board():
         {
             "https://join.com/companies/acme": _join_page(
                 {"id": 42, "name": "Acme AG", "domain": "acme"}
-            ),
-            "https://join.com/api/public/companies/42/jobs": _FakeResponse(
-                200, {"items": [], "pagination": {"rowCount": 0, "pageCount": 0}}
             ),
             "https://api.smartrecruiters.com/v1/companies/acme/postings?limit=1": _FakeResponse(
                 200, {"totalFound": 3, "content": [{"company": {"name": "Acme AG"}}]}

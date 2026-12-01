@@ -34,7 +34,8 @@ limit.
 BackoffTransport sits under every polite_client and, for a 429
 or 503 only, waits and sends the request again: as long as the response's
 Retry-After header says, else about 5, 15 and 45 seconds, then gives up and
-returns the refusal so the board is skipped as before. Other errors (404, 403)
+returns the refusal so the board is skipped as before (a Retry-After of 0,
+which Workable sends with every 429, counts as none). Other errors (404, 403)
 don't improve with time and pass straight through.
 
 Three things keep a hard block (a refused IP range, which no waiting cures)
@@ -258,7 +259,11 @@ class BackoffTransport(httpx.BaseTransport):
             if wait is not None and wait > self._max_wait:
                 self._give_up(domain, f"Retry-After {header!r} is longer than {self._max_wait:.0f}s")
                 return response
-            if wait is None:
+            # "Retry-After: 0" on a refusal names no wait at all: Workable sends
+            # it with every 429, and retrying at once used up all three retries
+            # inside its block of 15 seconds and more, so 7 Workable boards read
+            # as unreachable on 2026-12-01. It gets the usual delays instead.
+            if not wait:
                 wait = self._delays[attempt] + self._jitter(self._delays[attempt])
             attempt += 1
             logger.info(

@@ -225,6 +225,27 @@ def assess(current: list[dict], history: list[list[dict] | None]) -> list[Flag]:
     return sorted(flags, key=lambda f: order[f.kind])
 
 
+# A printf-style placeholder in a log template: %s, %d, %5.1f, %(name)s, ...
+# "%%" is matched too, in the same pass, so its second "%" isn't read as the
+# start of one.
+_PLACEHOLDER = re.compile(r"%%|%(?:\([^)]*\))?[-#0 +]*\d*(?:\.\d+)?[diouxXeEfFgGcrsa]")
+
+
+def readable(template: str, example: str = "") -> str:
+    """A warning as a reader should see it: a message the run logged, its
+    placeholders filled in. The template is only the grouping key, and its
+    bare %s and %d read like a broken message (2026-12-01). Without an
+    example, the template with each placeholder shown as "…"."""
+    if example:
+        return example
+    return _PLACEHOLDER.sub(lambda m: "%" if m.group(0) == "%%" else "…", template)
+
+
+def subjects_beyond(message: str, subjects: list[str]) -> list[str]:
+    """The subjects a message doesn't already name, to list after it."""
+    return [s for s in subjects if s not in message]
+
+
 def load_history(runs_path: Path, limit: int = HISTORY_RUNS) -> list[list[dict] | None]:
     """The last `limit` runs' health snapshots from runs.jsonl, most recent
     first; None for a run recorded before health was. An unreadable line

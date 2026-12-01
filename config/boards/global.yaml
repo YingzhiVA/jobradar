@@ -8,9 +8,11 @@
 # spelled the same: the setup UI merges this file with the market's into one
 # list by industry, so a heading spelled differently shows as a section of
 # its own. Sections, in the market files' order (boards in each):
-#   Big tech & AI labs (5)
+#   Big tech & AI labs (6)
 #   AI & data products (1)
 #   Banking, insurance & finance data (2)
+#   Pharma & biotech (1)
+#   Medtech & digital health (1)
 
 boards:
 
@@ -39,6 +41,14 @@ boards:
   - name: OpenAI
     ats: ashby
     slug: openai
+  # Open-source AI platform, HQ in New York and Paris. A small Workable board
+  # (~10 postings) of remote roles, each listed twice: "EMEA Remote" under a
+  # French location, "US Remote" under a US one. In Switzerland: no office, so
+  # its roles pass only with remote: anywhere; remote_countries can't place
+  # them, since the location names France.
+  - name: Hugging Face
+    ats: workable
+    slug: huggingface
 
   # ── AI & data products ─────────────────────────────────────────────────────
   # Vegetation intelligence for utilities (satellite imagery + ML), remote-
@@ -65,3 +75,21 @@ boards:
   - name: Partners Group
     ats: successfactors
     slug: jobs.partnersgroup.com
+
+  # ── Pharma & biotech ───────────────────────────────────────────────────────
+  # Basel-HQ CDMO. A global Workday board (500+ postings) scoped to the
+  # market's country server-side; UK sites include Slough. In Switzerland:
+  # 200+ postings, most in Visp VS and Stein AG, a handful in Basel. The
+  # SmartRecruiters account (smartrecruiters/lonza) only carries a few US
+  # plant roles; this board was moved off it on 2026-12-01.
+  - name: Lonza
+    ats: workday
+    slug: lonza:wd3:Lonza_Careers
+
+  # ── Medtech & digital health ───────────────────────────────────────────────
+  # Spinal implants, HQ in Plan-les-Ouates GE. A BambooHR board (~10 postings)
+  # across Switzerland, France (Reignier), Spain and the US, trimmed by the
+  # location gate. In Switzerland: Plan-les-Ouates, written without a country.
+  - name: SpineArt
+    ats: bamboohr
+    slug: spineart
