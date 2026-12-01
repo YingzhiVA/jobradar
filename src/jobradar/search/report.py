@@ -16,7 +16,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from ..models import FinalPosting
-from .run_health import NEW, PERSISTENT, Flag
+from .run_health import NEW, PERSISTENT, Flag, readable, subjects_beyond
 from .sources.base import LIVENESS_UNVERIFIED
 
 # Shown against the link of a posting whose URL nothing in this run could confirm
@@ -85,8 +85,8 @@ def blocked_note(blocked_boards: list[str]) -> str:
 
 
 def _code(text: str) -> str:
-    """Text as inline code, so a template's %s and a URL's underscores show
-    as written. Backticks inside become quotes: they would end the span."""
+    """Text as inline code, so a message's URLs and underscores show as
+    written. Backticks inside become quotes: they would end the span."""
     return "`" + " ".join(text.replace("`", "'").split()) + "`"
 
 
@@ -107,23 +107,19 @@ def render_health(flags: list[Flag]) -> list[str]:
     ]
     for flag in flags:
         times = f"{flag.count} time{'s' if flag.count != 1 else ''}"
+        message = readable(flag.template, flag.example)
         if flag.kind == NEW:
-            text = f"**New:** {_code(flag.template)} ({flag.logger}), {times}."
+            head = f"**New** ({flag.logger}), {times}"
         elif flag.kind == PERSISTENT:
-            about = ""
-            if flag.subjects:
-                shown = ", ".join(_code(s) for s in flag.subjects[:3])
-                more = len(flag.subjects) - 3
-                about = f" for {shown}" + (f" and {more} more" if more > 0 else "")
-            text = (
-                f"**{flag.runs} runs in a row:** {_code(flag.template)} ({flag.logger}){about}."
-            )
+            head = f"**{flag.runs} runs in a row** ({flag.logger})"
+            others = subjects_beyond(message, flag.subjects)
+            if others:
+                shown = ", ".join(_code(s) for s in others[:3])
+                more = len(others) - 3
+                head += f" for {shown}" + (f" and {more} more" if more > 0 else "")
         else:
-            usual = f"{flag.usual:g}"
-            text = f"**More than usual:** {_code(flag.template)} ({flag.logger}), {times}, usually {usual}."
-        lines.append(f"- {text}")
-        if flag.example:
-            lines.append(f"  Example: {_code(flag.example)}")
+            head = f"**More than usual** ({flag.logger}), {times}, usually {flag.usual:g}"
+        lines.append(f"- {head}: {_code(message)}")
     lines.append("")
     return lines
 

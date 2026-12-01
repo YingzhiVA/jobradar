@@ -46,6 +46,11 @@ CANTON_BY_CITY = {
     "glarus": "Glarus",
     "schwyz": "Schwyz",
     "geneva": "Geneva", "genève": "Geneva", "geneve": "Geneva",
+    # Plan-les-Ouates: SpineArt's headquarters and its one Swiss site, which
+    # its board spells "Plan les Ouates" with no country (2026-12-01). Without
+    # it the posting reads as outside Switzerland and never reaches the canton
+    # lookup. One municipality.
+    "plan-les-ouates": "Geneva", "plan les ouates": "Geneva",
     # Lausanne: the board health check found Neural Concept and Corintis read
     # as posting nowhere in Switzerland without it (2026-11-09).
     "lausanne": "Vaud",

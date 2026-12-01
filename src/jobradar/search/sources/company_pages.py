@@ -425,6 +425,10 @@ def _fetch_workable(company_name: str, slug: str, client: httpx.Client) -> list[
                 company=company_name,
                 description=strip_html(job.get("description", "")),
                 location=location or None,
+                # telecommuting marks a remote role (Hugging Face's "EMEA Remote"
+                # ones). False is not read as on-site: boards leave it unset on
+                # hybrid roles too, so the text heuristic decides those.
+                remote=True if job.get("telecommuting") is True else None,
                 raw={
                     "shortcode": job.get("shortcode"),
                     "department": job.get("department"),
@@ -775,17 +779,18 @@ def _fetch_workday(
 
 
 _JOIN_NEXT_DATA_RE = re.compile(r'__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
+# join.com's newer frontend (seen on company pages from 2026-12-01, alongside
+# the Next.js one) keeps the same pageData in a script tag of its own.
+_JOIN_ISLAND_DATA_RE = re.compile(r'id="island-page-data"[^>]*>(.*?)</script>', re.S)
 
 
 def parse_join_company(page_html: str) -> dict | None:
     """Pulls the `company` object (id, name, domain, ...) out of a join.com
-    careers page's embedded Next.js data blob.
+    careers page's embedded page data.
 
-    join.com's public jobs API is keyed by a numeric company id, but the
-    careers page URL only exposes the domain slug, and there's no public
-    lookup-by-domain endpoint — so both the connector (to resolve id -> jobs)
-    and discovery's probe (to verify a candidate slug) read it out of this
-    blob instead.
+    The careers page URL only exposes the domain slug, and there's no public
+    lookup-by-domain endpoint, so both the connector and discovery's probe (to
+    verify a candidate slug) read the company out of the page instead.
     """
     # pageData is where join.com has kept it since some time before 2026-11-09,
     # when the board health check found Optiml's board unreadable although it
@@ -799,15 +804,22 @@ def parse_join_company(page_html: str) -> dict | None:
 
 
 def _join_page_props(page_html: str) -> dict:
-    """The Next.js pageProps embedded in a join.com page, or {}."""
-    match = _JOIN_NEXT_DATA_RE.search(page_html)
-    if not match:
-        return {}
-    try:
-        page_props = json.loads(match.group(1))["props"]["pageProps"]
-    except (ValueError, KeyError, TypeError):
-        return {}
-    return page_props if isinstance(page_props, dict) else {}
+    """The page data embedded in a join.com page, or {}: the Next.js
+    pageProps, or the newer frontend's island-page-data, which holds the same
+    `pageData` object."""
+    for pattern, path in ((_JOIN_NEXT_DATA_RE, ("props", "pageProps")), (_JOIN_ISLAND_DATA_RE, ())):
+        match = pattern.search(page_html)
+        if not match:
+            continue
+        try:
+            page_props = json.loads(match.group(1))
+            for key in path:
+                page_props = page_props[key]
+        except (ValueError, KeyError, TypeError):
+            continue
+        if isinstance(page_props, dict):
+            return page_props
+    return {}
 
 
 def _parse_join_job(page_html: str) -> dict | None:
@@ -819,23 +831,23 @@ def _parse_join_job(page_html: str) -> dict | None:
     return job if isinstance(job, dict) else None
 
 
-# join.com's public jobs API rejects any pageSize above 5 with HTTP 422
-# ({"param":"pageSize","msg":"Invalid value"}) — verified 2026-07-17 by
-# bisecting: 1-5 answer 200, 6+ are refused. It used to accept 50, and that
-# stale value silently killed every join company (raise_for_status turned the
-# 422 into a per-company skip). Discovery's join probe calls the same endpoint,
-# so the cap lives here rather than in two places.
-_JOIN_PAGE_SIZE = 5
+def parse_join_jobs(page_html: str) -> dict:
+    """One page of a company's job list, as embedded in its join.com careers
+    page: {"items": [...], "pagination": {"page", "pageCount", ...}}, or {}.
+
+    The public list API (/api/public/companies/<id>/jobs) answers 404 since
+    about 2026-12-01, like the per-job one before it, so the list is read from
+    the careers page, five jobs a page, the next pages from ?page=N."""
+    jobs = (_join_page_props(page_html).get("pageData") or {}).get("jobs")
+    return jobs if isinstance(jobs, dict) else {}
 
 
-def join_jobs_page(client: httpx.Client, company_id: int, page: int = 1) -> dict:
-    """One page of a join.com company's public job list (raises on HTTP error)."""
-    resp = client.get(
-        f"https://join.com/api/public/companies/{company_id}/jobs",
-        params={"page": page, "pageSize": _JOIN_PAGE_SIZE},
-    )
+def join_jobs_page(client: httpx.Client, slug: str, page: int = 1) -> tuple[dict | None, dict]:
+    """A join.com careers page's company and one page of its job list
+    (raises on HTTP error)."""
+    resp = client.get(f"https://join.com/companies/{slug}", params={"page": page} if page > 1 else None)
     resp.raise_for_status()
-    return resp.json()
+    return parse_join_company(resp.text), parse_join_jobs(resp.text)
 
 
 def _bamboohr_location(job: dict) -> str | None:
@@ -910,28 +922,37 @@ def _fetch_bamboohr(
 def _fetch_join(
     company_name: str, slug: str, client: httpx.Client, known: KnownPostings = _NOTHING_KNOWN
 ) -> list[RawPosting]:
-    page = client.get(f"https://join.com/companies/{slug}")
-    page.raise_for_status()
-    company = parse_join_company(page.text)
+    company, data = join_jobs_page(client, slug)
     if company is None:
         raise ValueError(f"join.com: no company data found for slug {slug!r}")
-    company_id = company["id"]
 
     postings: list[RawPosting] = []
+    seen: set[str] = set()
     page_num = 1
     while True:
-        data = join_jobs_page(client, company_id, page_num)
+        new_on_page = 0
         for item in data.get("items", []):
             url = f"https://join.com/companies/{slug}/{item.get('idParam', '')}"
+            if url in seen:
+                continue
+            seen.add(url)
+            new_on_page += 1
+            city = item.get("city") or {}
             location = ", ".join(
                 p
-                for p in ((item.get("city") or {}).get("cityName"), (item.get("country") or {}).get("name"))
+                for p in (
+                    city.get("cityName"),
+                    city.get("countryName") or (item.get("country") or {}).get("name"),
+                )
                 if p
             ) or None
             if known.exact(url):
                 postings.append(_listing_only("join", url, item.get("title", ""), company_name, location))
                 continue
-            job_page = client.get(url)
+            # The list can link a job by an older id that 301s to its current
+            # one (Optiml, 2026-12-01); the list's URL stays the posting's
+            # identity, so the seen store doesn't see a new posting each time.
+            job_page = client.get(url, follow_redirects=True)
             if job_page.status_code == 404:
                 # Closed between the list call and this one.
                 logger.info("Skipping unavailable %s job %s", company_name, item.get("idParam"))
@@ -954,10 +975,14 @@ def _fetch_join(
                     raw={"id": item.get("id"), "workplaceType": item.get("workplaceType")},
                 )
             )
-        # pageCount is 0 for a board with no open postings at all.
-        if page_num >= data.get("pagination", {}).get("pageCount", 0):
+        # pageCount is 0 for a board with no open postings at all. Past the
+        # last full page join.com can serve an earlier page again (asked for
+        # page 5 of 5, coni-partner answered page 4 on 2026-12-01), so a page
+        # with nothing new ends the list too.
+        if page_num >= data.get("pagination", {}).get("pageCount", 0) or not new_on_page:
             break
         page_num += 1
+        _, data = join_jobs_page(client, slug, page_num)
     return postings
 
 

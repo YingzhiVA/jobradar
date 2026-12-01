@@ -173,7 +173,7 @@ def test_build_message_puts_run_health_before_the_matches():
     }
     _subject, body = build_message(summary)
     order = [body.index(s) for s in (
-        "## Run health", "Degraded run", "Cloudflare", "New: liveness: %s answered 403 (2 times)",
+        "## Run health", "Degraded run", "Cloudflare", "New: liveness: … answered 403 (2 times)",
         "## Matches", "[OKAY] PM @ Co", "Run date: 2026-11-27",
     )]
     assert order == sorted(order)

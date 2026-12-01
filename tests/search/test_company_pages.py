@@ -358,6 +358,9 @@ def test_workable_parses_jobs():
     assert postings[0].location == "Zurich, Switzerland"
     assert "Lead the roadmap" in postings[0].description and "<p>" not in postings[0].description
     assert postings[1].location == "Remote"  # telecommuting with no city
+    # telecommuting is the board's own remote flag; False leaves it to the
+    # text heuristic.
+    assert postings[1].remote is True and postings[0].remote is None
 
 
 def test_workable_empty_account():
@@ -893,8 +896,20 @@ def test_workday_skips_non_applyable_posting():
 # --- join ---
 
 
-def _join_page_html(company: dict, container: str = "pageData") -> str:
-    payload = {"props": {"pageProps": {container: {"company": company}}}}
+def _join_page_html(
+    company: dict, container: str = "pageData", jobs: dict | None = None, layout: str = "next"
+) -> str:
+    page_data = {"company": company}
+    if jobs is not None:
+        page_data["jobs"] = jobs
+    if layout == "island":
+        # join.com's newer frontend (2026-12-01): the same pageData, in a
+        # script tag of its own.
+        return (
+            '<html><script type="application/json" id="island-page-data">'
+            f'{json.dumps({container: page_data, "intl": {}})}</script></html>'
+        )
+    payload = {"props": {"pageProps": {container: page_data}}}
     # The nonce/crossorigin attributes are what join.com serves today.
     return (
         '<html><script id="__NEXT_DATA__" type="application/json" nonce="abc" '
@@ -913,32 +928,29 @@ class _HtmlResp:
 
 
 class _JoinClient:
-    """Fake for the join.com careers-page-resolve + list + per-job-page flow. A
-    job page carries its job in the same embedded blob as the careers page; a
-    job missing from `details` answers 404, as a closed one does."""
+    """Fake for the join.com careers-page + per-job-page flow. The careers
+    page carries the company and one page of its job list (?page=N for the
+    next); a job page carries its job in the same embedded blob; a job
+    missing from `details` answers 404, as a closed one does."""
 
-    def __init__(self, company: dict, pages: dict[int, dict], details: dict[int, dict]):
-        self._html = _join_page_html(company)
+    def __init__(self, company: dict, pages: dict[int, dict], details: dict[int, dict], layout: str = "next"):
+        self._company = company
+        self._layout = layout
+        self._html = None  # set to override the careers page
         self._pages = pages  # page number -> list payload
         self._details = details  # job id -> detail payload
         self.list_calls = 0
         self.detail_calls = 0
-        self.list_params: list[dict] = []
+        self.pages_asked: list[int] = []
 
-    def get(self, url, params=None):
+    def get(self, url, params=None, follow_redirects=False):
         if url.endswith("/companies/acme"):
-            return _HtmlResp(self._html)
-        if params is not None:
             self.list_calls += 1
-            self.list_params.append(params)
-            # join.com refuses pageSize > 5 with a 422 rather than clamping it,
-            # so model that here — a fake that ignores pageSize is what let the
-            # stale pageSize=50 sit broken in production.
-            if params.get("pageSize", 0) > 5:
-                return _Resp(
-                    [{"param": "pageSize", "msg": "Invalid value"}], status=422
-                )
-            return _Resp(self._pages[params["page"]])
+            page = (params or {}).get("page", 1)
+            self.pages_asked.append(page)
+            if self._html is not None:
+                return _HtmlResp(self._html)
+            return _HtmlResp(_join_page_html(self._company, jobs=self._pages.get(page), layout=self._layout))
         self.detail_calls += 1
         job_id = int(url.rsplit("/", 1)[1].split("-", 1)[0])
         if job_id not in self._details:
@@ -957,12 +969,12 @@ def test_join_fetches_list_and_details():
                     "id": 1,
                     "idParam": "1-pm-zurich",
                     "title": "PM Zurich",
-                    "city": {"cityName": "Zurich"},
-                    "country": {"name": "Switzerland"},
+                    "city": {"cityName": "Zurich", "countryName": "Switzerland"},
+                    "country": {"iso3166": "CH"},
                     "workplaceType": "HYBRID",
                 }
             ],
-            "pagination": {"page": 1, "pageCount": 1, "pageSize": 1, "rowCount": 1},
+            "pagination": {"page": 1, "pageCount": 1, "pageSize": 5, "total": 1},
         }
     }
     details = {1: {"description": "Own the roadmap"}}
@@ -980,29 +992,25 @@ def test_join_fetches_list_and_details():
     assert postings[0].description == "Own the roadmap"
 
 
-def test_join_requests_a_page_size_the_api_accepts():
-    # Regression: join.com's public API rejects pageSize > 5 outright (HTTP 422,
-    # verified live 2026-07-17). The connector used to ask for 50, so every join
-    # company 422'd and was skipped — silently, since one company failing isn't
-    # enough to mark the source degraded.
-    pages = {1: {"items": [], "pagination": {"pageCount": 0}}}
-    client = _JoinClient({"id": 42, "name": "Acme", "domain": "acme"}, pages, {})
+def test_join_reads_the_list_from_the_newer_page_layout():
+    # Regression: join.com's public list API (/api/public/companies/<id>/jobs)
+    # answers 404 since 2026-12-01, which broke Optiml's board; some careers
+    # pages moved to a frontend that keeps pageData in island-page-data.
+    pages = {1: {"items": [{"id": 1, "idParam": "1-a", "title": "A"}], "pagination": {"pageCount": 1}}}
+    client = _JoinClient({"id": 42, "name": "Acme", "domain": "acme"}, pages, {1: {"description": "d"}}, layout="island")
 
-    postings = _fetch_join("Acme", "acme", client)
-
-    assert postings == []
-    assert client.list_params == [{"page": 1, "pageSize": 5}]
+    assert [p.title for p in _fetch_join("Acme", "acme", client)] == ["A"]
 
 
 def test_join_paginates():
     pages = {
         1: {
             "items": [{"id": 1, "idParam": "1-a", "title": "A"}],
-            "pagination": {"page": 1, "pageCount": 2, "pageSize": 1, "rowCount": 2},
+            "pagination": {"page": 1, "pageCount": 2, "pageSize": 1},
         },
         2: {
             "items": [{"id": 2, "idParam": "2-b", "title": "B"}],
-            "pagination": {"page": 2, "pageCount": 2, "pageSize": 1, "rowCount": 2},
+            "pagination": {"page": 2, "pageCount": 2, "pageSize": 1},
         },
     }
     details = {1: {"description": "d1"}, 2: {"description": "d2"}}
@@ -1010,8 +1018,19 @@ def test_join_paginates():
 
     postings = _fetch_join("Acme", "acme", client)
 
-    assert client.list_calls == 2
+    assert client.pages_asked == [1, 2]
     assert [p.title for p in postings] == ["A", "B"]
+
+
+def test_join_stops_when_a_page_repeats_an_earlier_one():
+    # join.com answered "page 5 of 5" with page 4's jobs again (coni-partner,
+    # 2026-12-01): the repeat ends the list instead of reading jobs twice.
+    page_1 = {"items": [{"id": 1, "idParam": "1-a", "title": "A"}], "pagination": {"page": 1, "pageCount": 3}}
+    pages = {1: page_1, 2: page_1, 3: page_1}
+    client = _JoinClient({"id": 42, "name": "Acme", "domain": "acme"}, pages, {1: {"description": "d"}})
+
+    assert [p.title for p in _fetch_join("Acme", "acme", client)] == ["A"]
+    assert client.pages_asked == [1, 2]
 
 
 def test_join_reads_the_description_from_the_job_page_as_text():
@@ -1037,19 +1056,21 @@ def test_join_job_page_without_job_data_fails_the_board():
 
 
 def test_join_empty_board():
-    pages = {1: {"items": [], "pagination": {"page": 1, "pageCount": 0, "pageSize": 0, "rowCount": 0}}}
+    pages = {1: {"items": [], "pagination": {"page": 1, "pageCount": 0, "pageSize": 0, "total": 0}}}
     client = _JoinClient({"id": 42, "name": "Acme", "domain": "acme"}, pages, {})
 
     assert _fetch_join("Acme", "acme", client) == []
     assert client.detail_calls == 0
 
 
-def test_join_company_is_read_from_either_page_layout():
+def test_join_company_is_read_from_every_page_layout():
     # pageData is the current layout (Optiml's board read as "no company data"
-    # until the parser learned it, 2026-11-09); initialState the older one.
+    # until the parser learned it, 2026-11-09); initialState the older one;
+    # island-page-data the newer frontend's (2026-12-01).
     company = {"id": 87049, "name": "Optiml", "domain": "optiml"}
     for container in ("pageData", "initialState"):
         assert parse_join_company(_join_page_html(company, container)) == company
+    assert parse_join_company(_join_page_html(company, layout="island")) == company
 
 
 def test_join_page_without_a_company_id_is_no_company():

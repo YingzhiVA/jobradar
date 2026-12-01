@@ -332,7 +332,7 @@ def test_a_day_off_with_discovery_done_does_nothing_and_skips_the_network_wait(t
 
 def test_the_discovery_steps_none_stops_the_others():
     steps = job.discovery_steps(Path("."))
-    assert [s.name for s in steps] == ["discovery", "board check", "discovery email"]
+    assert [s.name for s in steps] == ["board check", "discovery", "discovery email"]
     assert not any(s.stops_job for s in steps)
 
 

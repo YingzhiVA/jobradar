@@ -166,7 +166,7 @@ def _build_sources(
     # ETH's own job board, per job-type category — which categories are worth
     # scanning depends on the user's role, so it is a config switch.
     if optional.eth_jobs.enabled:
-        sources.append(EthJobsSource(optional.eth_jobs.job_types))
+        sources.append(EthJobsSource(optional.eth_jobs.job_types, known=known))
     if use_web_search:
         sources.append(
             WebSearchSource(

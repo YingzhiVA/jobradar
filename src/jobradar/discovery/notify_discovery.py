@@ -1,8 +1,9 @@
 """Email a summary of the companies a discovery run surfaced.
 
 The scheduled job's monthly discovery (schedule/job.py) runs
-`jobradar.discovery.discover` (which writes data/discovered_companies.yaml) and
-`jobradar.board_health` (which writes reports/board_health.md), then this, so
+`jobradar.board_health` (which writes reports/board_health.md) and
+`jobradar.discovery.discover` (which writes data/discovered_companies.yaml),
+then this, so
 you get a proactive "here are N new companies to review, M boards to fix"
 email rather than having to look.
 

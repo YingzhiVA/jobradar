@@ -26,9 +26,9 @@ What it does (until 2.0, GitHub Actions' daily.yml and discover.yml did it):
      past their retention window;
    - the application sweep (`jobradar.apply --archive`): closed, ghosted and
      stale applications.
-4. When the discovery is due: `jobradar.discovery.discover` (new companies,
-   as suggestions in data/discovered_companies.yaml), `jobradar.board_health`
-   (are your boards still answering?) and the summary email of both.
+4. When the discovery is due: `jobradar.board_health` (are your boards still
+   answering?), `jobradar.discovery.discover` (new companies, as suggestions
+   in data/discovered_companies.yaml) and the summary email of both.
 
 A failed search stops the job, the discovery included (it stays due, so the
 next start does it). The other steps don't depend on each other: each one's
@@ -225,9 +225,14 @@ def discovery_steps(root: Path) -> list[Step]:
     the others: the email sends only what this run wrote (see
     notify_discovery.send_summary), so a failed discovery doesn't mail last
     month's suggestions as new."""
+    # The board check goes first: discovery's slug guesses are mostly misses,
+    # and Workable answers a handful of 404s in a row with a 429 block on
+    # every request from the address, real boards included. Run after
+    # discovery, the check found all 7 Workable boards unreachable
+    # (2026-12-01).
     return [
-        Step("discovery", _discover),
         Step("board check", _board_check),
+        Step("discovery", _discover),
         Step("discovery email", partial(_discovery_email, root)),
     ]
 
