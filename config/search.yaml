@@ -50,15 +50,16 @@ output:
   max_okay: 3   # secondary matches [3]
 
 schedule:
-  # How often to actually search. The GitHub Actions workflow fires every day
-  # and asks jobradar.schedule whether today is a run day — a cron line can't
-  # read this file, so the cadence is enforced here instead. (A run also costs
-  # LLM calls, so a slower cadence is a real saving, not just less email.)
+  # How often to actually search. The scheduler fires every day (the
+  # scheduled job on your machine, docs/SCHEDULE.md) and asks
+  # jobradar.schedule whether today is a run day — a scheduler can't read
+  # this file, so the cadence is enforced here instead. (A run also costs LLM
+  # calls, so a slower cadence is a real saving, not just less email.)
   #
   # frequency: daily | every_other_day | twice_weekly | weekly | custom
   #   -> minimum days between runs: 1 | 2 | 3 | 7 | min_interval_days
   # Measured from the last recorded run (reports/runs.jsonl), not from a fixed
-  # calendar anchor, so a run GitHub drops doesn't shift the whole cadence —
+  # calendar anchor, so a missed run doesn't shift the whole cadence —
   # the next day is simply already due. [daily]
   frequency: daily
 

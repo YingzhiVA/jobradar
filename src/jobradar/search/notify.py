@@ -1,10 +1,12 @@
 """Email the daily headline from reports/latest.json after a run.
 
 Decoupled from the pipeline: main.py writes latest.json, this reads it and
-emails it. SMTP settings come from environment variables (set as CI secrets).
+emails it. SMTP settings come from environment variables, read from .env
+(loaded here, and by the scheduled job).
 
-Degrades gracefully — if there's nothing to send or SMTP isn't configured, it
-logs and exits 0 rather than failing the scheduled job. By default it only
+Run on its own, it degrades gracefully: if there's nothing to send, SMTP
+isn't configured or sending fails, it logs and exits 0. The scheduled job (schedule/job.py) calls `notify` instead,
+which raises when sending fails, so the job can count it as a failed step. By default it only
 emails on a signal day (matches found, a degraded run, blocked boards, or a
 run-health warning worth an interruption); quiet "no matches"
 days stay silent to avoid notification fatigue. Set JOBRADAR_NOTIFY_ALWAYS=1 to
@@ -29,6 +31,7 @@ from email.message import EmailMessage
 from pathlib import Path
 
 import markdown
+from dotenv import load_dotenv
 
 logger = logging.getLogger(__name__)
 
@@ -37,8 +40,8 @@ _URL_RE = re.compile(r"(?<![<(\[])https?://[^\s<>\"')\]]+")
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def should_send(summary: dict) -> bool:
-    if os.environ.get("JOBRADAR_NOTIFY_ALWAYS") == "1":
+def should_send(summary: dict, *, always: bool = False) -> bool:
+    if always or os.environ.get("JOBRADAR_NOTIFY_ALWAYS") == "1":
         return True
     # Signal days only: something matched, the run was degraded, or a bot check
     # blocked boards (their postings are missing, and nothing else says so).
@@ -109,7 +112,7 @@ def _health_section(summary: dict) -> list[str]:
         lines.append(
             f"Not searched - {len(blocked)} board(s) refused this run at Cloudflare's bot check: "
             f"{', '.join(blocked)}. Their postings are missing. The check goes by where a run "
-            "comes from: it currently refuses GitHub Actions and answers most home connections."
+            "comes from: it refuses many data-centre servers and answers most home connections."
         )
         lines.append("")
     health = _health_to_email(summary)
@@ -134,8 +137,8 @@ def _smtp_config() -> dict | None:
     password = os.environ.get("SMTP_PASS")
     if not (user and password):
         return None
-    # Use `or default` rather than get(key, default): an UNSET CI secret is
-    # passed as an empty string (the key exists), which would slip past a
+    # Use `or default` rather than get(key, default): a key left empty in
+    # .env (SMTP_PORT=) is an empty string, which would slip past a
     # get-default — and int("") would crash before main()'s try block.
     # EMAIL_TO/EMAIL_FROM default to SMTP_USER (the common "email myself" case).
     return {
@@ -188,27 +191,49 @@ def send_email(subject: str, body: str, config: dict) -> None:
         server.send_message(msg)
 
 
-def main() -> None:
-    summary_path = ROOT / "reports" / "latest.json"
-    if not summary_path.exists():
-        logger.warning("No %s found - nothing to notify", summary_path)
-        return
-    summary = json.loads(summary_path.read_text(encoding="utf-8"))
-
-    if not should_send(summary):
-        logger.info("Quiet day (no matches, not degraded, no boards blocked, no health warnings) - skipping email")
-        return
-
+def deliver(subject: str, body: str) -> str | None:
+    """Send a message with the SMTP settings from the environment. Returns
+    the address it went to, or None when SMTP isn't configured; raises when
+    sending fails."""
     config = _smtp_config()
     if config is None:
-        logger.warning("SMTP not configured (need SMTP_USER and SMTP_PASS) - skipping email")
-        return
+        return None
+    send_email(subject, body, config)
+    return config["to"]
+
+
+# What notify() did, for the caller's log.
+SENT, QUIET, NO_SMTP, NO_SUMMARY = "sent", "quiet", "no smtp", "no summary"
+
+
+def notify(root: Path = ROOT, *, always: bool = False) -> str:
+    """Email the latest run's headline and matches, on a day worth it (or
+    every day with `always`). Returns SENT, QUIET, NO_SMTP or NO_SUMMARY;
+    raises when sending fails."""
+    summary_path = root / "reports" / "latest.json"
+    if not summary_path.exists():
+        logger.warning("No %s found - nothing to notify", summary_path)
+        return NO_SUMMARY
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+
+    if not should_send(summary, always=always):
+        logger.info("Quiet day (no matches, not degraded, no boards blocked, no health warnings) - skipping email")
+        return QUIET
 
     subject, body = build_message(summary)
+    to = deliver(subject, body)
+    if to is None:
+        logger.warning("SMTP not configured (need SMTP_USER and SMTP_PASS) - skipping email")
+        return NO_SMTP
+    logger.info("Sent notification email to %s", to)
+    return SENT
+
+
+def main() -> None:
+    load_dotenv(ROOT / ".env")
     try:
-        send_email(subject, body, config)
-        logger.info("Sent notification email to %s", config["to"])
-    except Exception as exc:  # noqa: BLE001 - email failure must not fail the job
+        notify(ROOT)
+    except Exception as exc:  # noqa: BLE001 - by hand, a failed send is a log line
         logger.error("Failed to send notification email: %s", exc)
 
 

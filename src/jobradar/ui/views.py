@@ -104,8 +104,7 @@ _SCORES = re.compile(r"^- Skill score: (\d+)/100, Interest score: (\d+)/100$", r
 def parse_report(text: str) -> list[dict]:
     """The matches of a daily report, read back from the Markdown that
     search/report.py's render_markdown wrote. The dated report is what every
-    run leaves behind, a cloud run included; latest.json stays on the machine
-    that made it."""
+    run leaves behind; latest.json is only the newest run's."""
     parts = _MATCH_HEADING.split(text)
     matches = []
     for tier, heading, body in zip(parts[1::3], parts[2::3], parts[3::3]):

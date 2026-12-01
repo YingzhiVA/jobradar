@@ -8,7 +8,7 @@
     APIs), so web search fills the *discovery* half — surfacing company NAMES —
     while the ATS APIs remain the source of truth for the actual postings.
 
-This is a setup-time/occasional helper, not part of the daily run:
+The scheduled job runs it once a month (schedule/job.py); by hand:
 
     python -m jobradar.discovery.discover                 # seeds + web search
     python -m jobradar.discovery.discover --no-web-search  # seeds only (no LLM web call)

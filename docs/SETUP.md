@@ -10,9 +10,8 @@ jobradar runs from a Git repository that holds your profile, your
 application drafts and the state between runs: a clone of the public repo,
 made as in the README's quick start, step 1. It shares the public repo's
 history, which is what makes every update a plain pull. It needs no GitHub
-account; for the cloud schedule you put it in a **private** repo of your own
-([CLOUD.md](CLOUD.md#your-private-repo)). Not a fork: GitHub keeps a fork of
-a public repo public.
+account. If you keep it in a repo of your own, as a backup, make that repo
+**private**, and not a fork: GitHub keeps a fork of a public repo public.
 
 ## Credentials
 
@@ -27,8 +26,7 @@ ANTHROPIC_API_KEY=sk-ant-...
 Alternatives, if you'd rather not keep a key on disk: `ant auth login` stores
 a short-lived profile the SDK picks up automatically; leave `ANTHROPIC_API_KEY`
 out of `.env` in that case, because a set key always wins over a profile,
-even an empty one. The cloud run has its own two options, see
-[CLOUD.md](CLOUD.md).
+even an empty one.
 
 `python -m jobradar.doctor` checks the key actually works, with a free
 metadata call, and reports every other setup problem it can find.
@@ -123,7 +121,7 @@ updates") and whether the merge driver is configured.
 
 | Path | What | Tracked in git |
 | --- | --- | --- |
-| `reports/<date>.md`, `reports/latest.json` | The daily report (a section per run on a day with several) and the latest run's summary | reports: only by the cloud run |
+| `reports/<date>.md`, `reports/latest.json` | The daily report (a section per run on a day with several) and the latest run's summary | no (`git add -f` to keep them) |
 | `reports/practice.md`, `reports/practice.json` | The latest practice run's report and run record | no |
 | `reports/runs.jsonl` | One line per run: sources, funnel, outcomes, warnings | yes |
 | `data/seen_postings.json` | What has already been seen, so nothing is re-scored | yes |

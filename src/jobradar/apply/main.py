@@ -40,7 +40,7 @@ from pathlib import Path
 import anthropic
 from dotenv import load_dotenv
 
-from .. import usage
+from .. import runlock, usage
 from ..archive import load_retention
 from ..config import ConfigError, load_search_settings
 from ..markets import CH, Market
@@ -943,6 +943,31 @@ def main(argv: list[str] | None = None) -> None:
         "(KEY = id, folder name, URL, or folder path)",
     )
     args = parser.parse_args(argv)
+    if _reads_only(args):
+        _dispatch(args)
+        return
+    # One command at a time changes applications/: a sweep moving folders
+    # while a draft is being written would have the draft's tracker save
+    # bring the moved rows back (runlock.py).
+    try:
+        with runlock.held(ROOT, runlock.APPLICATIONS, "an apply command"):
+            _dispatch(args)
+    except runlock.Busy as exc:
+        raise SystemExit(f"{exc} Try again when it has finished.") from exc
+
+
+def _reads_only(args: argparse.Namespace) -> bool:
+    """--lint, and a --rav printout on its own, change nothing."""
+    if args.lint is not None:
+        return True
+    writes = (
+        args.mark_submitted, args.mark_rejected, args.mark_withdrawn, args.mark_offer,
+        args.pdf, args.rav_filed, args.archive is not None,
+    )
+    return bool(args.rav) and not any(writes)
+
+
+def _dispatch(args: argparse.Namespace) -> None:
 
     outcome_marks = [
         (args.mark_rejected, STATUS_REJECTED),

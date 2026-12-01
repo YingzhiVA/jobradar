@@ -98,11 +98,18 @@ uv run python -m jobradar.search.main
 # sources.web_search.enabled: false.
 uv run python -m jobradar.search.main --no-web-search
 
-# For a machine-local cron that fires daily: exit without running unless
-# config/search.yaml's schedule says today is a run day. A run you type
-# yourself is always deliberate, so this is off by default.
+# Exit without running unless config/search.yaml's schedule says today is
+# a run day. A run you type yourself is always deliberate, so this is off by
+# default. To have your machine run the search on a schedule, use
+# `python -m jobradar.schedule run` instead (SCHEDULE.md): it asks the same
+# question, and on a day off it skips the archive sweeps too.
 uv run python -m jobradar.search.main --respect-schedule
 ```
+
+One real search runs at a time. A second one, from a terminal, the browser
+page or the [scheduled job](SCHEDULE.md), says which run is in progress and
+stops: two would both rewrite the seen postings and the run record. A
+practice run changes neither, so it can run alongside.
 
 Before doing anything else, a run checks that your Anthropic credentials
 actually work (a free metadata call) and exits immediately with a clear

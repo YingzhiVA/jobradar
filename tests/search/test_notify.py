@@ -8,7 +8,7 @@ from jobradar.search.notify import (
 
 
 def test_smtp_config_treats_empty_optional_secrets_as_defaults(monkeypatch):
-    # GitHub passes UNSET secrets as "" (key present). int("") must not crash;
+    # A key left empty in .env arrives as "" (key present). int("") must not crash;
     # empty host/from must fall back to defaults.
     monkeypatch.setenv("SMTP_USER", "me@gmail.com")
     monkeypatch.setenv("SMTP_PASS", "pw")

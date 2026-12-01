@@ -701,7 +701,7 @@ const today = () => {
 };
 
 // The search's own confirmation (see PAID for the other paid actions): it
-// has an estimate that depends on the boards selected, and the cloud reminder.
+// has an estimate that depends on the boards selected.
 async function confirmSearch() {
   const [boards, overview] = await Promise.all([api("/api/boards"), api("/api/overview")]);
   const run = overview.last_run;
@@ -709,9 +709,7 @@ async function confirmSearch() {
   return ask("Run a search now?",
     [h("p", {}, h("strong", {}, "This costs money. "), "Claude reads and scores every posting that is new, and Anthropic bills your API key for it. ", searchCost(boards)),
      h("p", { class: "muted" }, "It usually takes a few minutes; the first time can take longer."),
-     ranToday && h("p", { class: "note warn" }, `A search already ran today (${run.date}). Another one only finds what was posted since.`),
-     h("p", { class: "note" }, h("strong", {}, "Is the cloud schedule on for this copy? "),
-       "It already searches every morning, and it works from what is on GitHub, not from this computer. Pull before you search here and commit and push afterwards, or the same postings are read and paid for twice.")],
+     ranToday && h("p", { class: "note warn" }, `A search already ran today (${run.date}). Another one only finds what was posted since.`)],
     "Search and pay");
 }
 
@@ -803,7 +801,7 @@ function workflow(o, check) {
         pill: firstOpen ? "After the steps above" : !check ? "Checking…" : failed.length ? n(failed.length, "problem", "problems") : warned.length ? `Passes, ${n(warned.length, "warning", "warnings")}` : "Passes",
         detail: firstOpen ? "" : failed.length ? `To fix: ${names(failed)}.` : warned.length ? `Worth a look: ${names(warned)}.` : "" },
     ] },
-    { name: "Search", note: "Press the button, type the command, or let the cloud schedule do it and email you (docs/CLOUD.md).", stages: [
+    { name: "Search", note: "Press the button, type the command, or have your computer do it on a schedule and email you (docs/SCHEDULE.md).", stages: [
       { title: "Search", what: "Fetches the postings on your boards and from the web, keeps the new ones, filters them by your must-haves, and scores what is left on skill fit and interest fit.",
         detail: !run ? "" : `${(run.found ?? 0).toLocaleString()} found → ${run.new ?? 0} new → ${run.passed ?? 0} passed must-haves → ${run.scored ?? 0} scored → ${run.surfaced ?? 0} surfaced.`,
         command: `${PY} -m jobradar.search.main`,
@@ -841,7 +839,7 @@ const SIDE_TASKS = (o) => [
   ["Archive old reports and applications", "docs/APPLY.md", `${PY} -m jobradar.archive`],
   o.rav && [o.rav_unfiled.length ? `File a RAV month (not filed: ${o.rav_unfiled.join(", ")})` : "File a RAV month", "docs/APPLY.md",
     `${PY} -m jobradar.apply --rav-filed <YYYY-MM>`, ["applications", "rav"]],
-  ["Run it every morning without your computer", "docs/CLOUD.md", null],
+  ["Search on a schedule", "docs/SCHEDULE.md", `${PY} -m jobradar.schedule install`],
   updatesTask(o.updates),
 ].filter(Boolean);
 

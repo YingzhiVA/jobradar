@@ -84,8 +84,11 @@ To check another market's boards than the one in `config/search.yaml`,
 
 ## Scheduling
 
-Discovery can run in the cloud too: the monthly workflow refreshes the watch
-list on the 1st of each month, runs the board health check, emails a summary,
-and commits the suggestions, ledger and health history back. It reuses the daily workflow's credentials and secrets, so
-there's nothing extra to set up; the review step stays manual. See
-[CLOUD.md](CLOUD.md).
+With the search on a schedule ([SCHEDULE.md](SCHEDULE.md)), discovery comes
+with it: once a month, on the first start of the scheduled job in a new
+month, it refreshes the suggestions, runs the board health check and emails a
+summary of both. It uses the same key and email settings, so there's nothing
+extra to set up; the review step stays manual. To also check every board in
+a market's shared list, which is only useful if you maintain
+`config/boards/`, put the market codes in `.env`:
+`JOBRADAR_CATALOG_MARKETS=ch` (or `ch uk`).

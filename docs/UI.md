@@ -33,7 +33,7 @@ the view that phase is worked in.
 | **Apply** | draft, edit and check, send and record, outcome | Applications |
 
 A fourth list, **Now and then**, names what sits outside the daily loop
-(finding more companies, archiving, the cloud schedule, updates).
+(finding more companies, archiving, the schedule, updates).
 
 Each stage has a number, which is only its place in the order, and a colour
 with a label beside the title, which is how it stands in your copy:
@@ -82,8 +82,8 @@ switched off and say why.
   CV** starts the apply pipeline for a match, and **CV + cover letter** does
   the same at full tier.
   **Search now**, here and on the map, first asks you to confirm: a search
-  is billed to your API key, and if the cloud schedule runs for the same
-  copy the dialogue reminds you to pull first and push afterwards. Reports leave the list when they
+  is billed to your API key. While the scheduled job is searching, the page
+  says so instead of starting a second search. Reports leave the list when they
   are archived (`reports_days` in `config/retention.yaml`); where nothing
   archives them, the page reads the newest 30. Archived reports sit in a
   folded section at the bottom, read twenty at a time when you unfold it;
@@ -184,15 +184,13 @@ Two things to know when working both ways:
 - The page reads files when it shows them. After editing a file in your
   editor, reload the page before saving the same form.
 - The page leaves Git alone: it never pulls, commits or pushes, and works
-  the same on a copy that is never committed anywhere. If the cloud schedule
-  runs your searches, `git pull` first to see the newest report on the page;
-  what you draft or record on the page stays uncommitted until you commit it
-  yourself.
+  the same on a copy that is never committed anywhere. What you draft or
+  record on the page stays uncommitted until you commit it yourself.
 
 ## What stays in the terminal
 
 Company discovery, the board health check, stories and evidence, archiving,
-the cloud schedule and updating your copy. The Workflow page lists each with
+setting up the schedule and updating your copy. The Workflow page lists each with
 its command and the doc that explains it.
 
 With RAV switched on (Settings → How much you see), the Applications page

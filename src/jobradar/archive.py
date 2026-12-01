@@ -1,21 +1,20 @@
 """Move outdated pipeline output into committed archive/ subdirectories.
 
-Two targets, both handled by ``python -m jobradar.archive`` (run daily by CI
-after the search pipeline; safe to run locally too):
+Two targets, both handled by ``python -m jobradar.archive`` (run by the
+scheduled job after the search, schedule/job.py; safe to run by hand too):
 
 - reports/YYYY-MM-DD.md older than ``reports_days``  -> reports/archive/
 - data/seen_postings.json entries whose first_seen_at is older than
   ``seen_days``                                      -> data/archive/seen_postings.json
 
-Application archiving lives in jobradar.apply.archive and runs as its own CI
-step (``python -m jobradar.apply --archive``) right after this one. It is kept
+Application archiving lives in jobradar.apply.archive and runs as the job's
+next step (``python -m jobradar.apply --archive``) right after this one. It is kept
 separate because it sweeps a different kind of state — the tracker — but it is
 just as schedulable: the outcomes and RAV filings it keys off are recorded by
 hand, yet the policy that acts on them is a pure function of committed state.
 
-Archived data stays in git: the scheduled CI runner starts from a fresh
-checkout, so anything moved out of the active files must be committed or it
-is lost. The archive is a record only — nothing reads it back: the dedup
+Archived data stays with the copy (and in git, for a copy kept there): the
+archive is a record only — nothing reads it back: the dedup
 store deliberately does not consult the seen archive (a posting still live
 after ``seen_days`` may resurface once), and findings reuse only globs the
 active reports/ directory.
@@ -27,6 +26,7 @@ back to the defaults on the Retention dataclass.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import logging
 import os
@@ -36,6 +36,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import yaml
+
+from . import runlock
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -102,8 +104,8 @@ def archive_seen(
     """Split old entries out of seen_postings.json into data/archive/.
 
     Unlike SeenStore, a corrupt file raises instead of "starting fresh":
-    silently wiping the dedup store here would be committed by CI as if it
-    were real state. Merge into the archive is insert-or-ignore (an existing
+    silently wiping the dedup store here would be saved as if it were real
+    state. Merge into the archive is insert-or-ignore (an existing
     archive record wins), and the archive is written before the active file
     so a crash between the writes only leaves a duplicate that the next run
     re-archives. Returns the number of archived entries.
@@ -147,6 +149,14 @@ def archive_seen(
 
 
 def run(root: Path, *, today: date | None = None, dry_run: bool = False) -> None:
+    # It rewrites the seen store and moves reports, as a search does: not both
+    # at once (runlock.py). A dry run moves nothing.
+    lock = contextlib.nullcontext() if dry_run else runlock.held(root, runlock.SEARCH, "the archive sweep")
+    with lock:
+        _run(root, today=today, dry_run=dry_run)
+
+
+def _run(root: Path, *, today: date | None, dry_run: bool) -> None:
     today = today or datetime.now(timezone.utc).date()
     retention = load_retention(root)
     verb = "Would archive" if dry_run else "Archived"
@@ -180,7 +190,10 @@ def main(argv: list[str] | None = None) -> None:
         "--dry-run", action="store_true", help="Report what would move without moving it"
     )
     args = parser.parse_args(argv)
-    run(ROOT, dry_run=args.dry_run)
+    try:
+        run(ROOT, dry_run=args.dry_run)
+    except runlock.Busy as exc:
+        raise SystemExit(f"{exc} Run the archive sweep again when it has finished.") from exc
 
 
 if __name__ == "__main__":

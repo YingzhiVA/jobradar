@@ -78,7 +78,7 @@ def check_credentials(root: Path, connect: Callable[[], None]) -> Check:
         connect()
     except Exception as exc:  # noqa: BLE001 - any failure is the finding here
         return Check("Anthropic credentials", FAIL, str(exc).splitlines()[0])
-    source = "ANTHROPIC_API_KEY" if key else "an `ant auth login` profile or federation"
+    source = "ANTHROPIC_API_KEY" if key else "an `ant auth login` profile"
     return Check("Anthropic credentials", OK, f"authenticated via {source}")
 
 
@@ -297,6 +297,46 @@ def check_updates(root: Path) -> Check | None:
     )
 
 
+def check_schedule() -> Check:
+    """Whether a scheduler starts the job here, and how its last start went
+    (`python -m jobradar.schedule status` has the whole of it). Not having
+    one is fine: then the search runs when it's started by hand."""
+    from .schedule import install
+
+    try:
+        status = install.current_status()
+    except install.SchedulerError as exc:
+        return Check("Schedule", OK, f"couldn't ask the scheduler ({exc})")
+    if not status.installed:
+        return Check(
+            "Schedule", OK,
+            f"not set up: searches run when you start them (`{install.INSTALL}`, docs/SCHEDULE.md)",
+        )
+    if status.practice:
+        return Check(
+            "Schedule", WARN,
+            f"the test entry is installed, which starts practice runs only: `{install.INSTALL}` "
+            "puts the real one in its place",
+        )
+    if status.elsewhere:
+        return Check(
+            "Schedule", WARN,
+            f"the scheduled job starts another copy of jobradar ({status.elsewhere}): "
+            f"`{install.INSTALL}` here to start this one",
+        )
+    if not status.enabled:
+        return Check("Schedule", WARN, "installed but disabled in the scheduler, so it never starts")
+    if status.failed:
+        return Check(
+            "Schedule", WARN,
+            f"its last start failed ({install.result_text(status.last_result)}): "
+            "`python -m jobradar.schedule run --force` shows why",
+        )
+    when = f"every day at {status.time}" if status.time else "installed"
+    last = f"last start {status.last_start}, ok" if status.last_start else "not started yet"
+    return Check("Schedule", OK, f"{when}; {last}")
+
+
 def run_checks(root: Path, connect: Callable[[], None]) -> list[Check]:
     checks = [check_python(), check_credentials(root, connect)]
     checks += check_profile(root)
@@ -306,6 +346,7 @@ def run_checks(root: Path, connect: Callable[[], None]) -> list[Check]:
         checks.append(merge)
     if (update := check_updates(root)) is not None:
         checks.append(update)
+    checks.append(check_schedule())
     return checks
 
 
