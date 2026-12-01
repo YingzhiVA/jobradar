@@ -4,6 +4,12 @@ What changed, newest first. Users run jobradar from a clone, so the practical
 way to get these is `git pull upstream master` (see docs/SETUP.md); the
 version numbers exist to give changes a name.
 
+## 2.1.2 — Now and then table lines up (2026-12-01)
+
+- **The "Now and then" table lines up with commands shown.** Its command
+  column sat lower than the other two, each row's line broken in two. Only
+  the browser page; nothing to edit.
+
 ## 2.1.1 — One log line per dismissed management demand (2026-12-01)
 
 - **One log line per dismissed management demand.** When the scorer calls a

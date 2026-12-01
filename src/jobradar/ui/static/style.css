@@ -121,6 +121,10 @@ ol.steps-list { padding-left: 1.25em; } ol.steps-list li { margin-bottom: .5em; 
 .card.empty p { max-width: 62ch; }
 table.side { width: 100%; border-collapse: collapse; margin-top: 10px; }
 table.side td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical-align: middle; font-size: .94rem; }
+/* The command column is a .hint, which is display:block: on a td that takes
+   the cell out of the row, and its border and padding no longer line up with
+   the other two. Only while shown: the no-hints rule still hides it. */
+body:not(.no-hints) table.side td.hint { display: table-cell; margin: 0; }
 
 /* a command or a path, as typed */
 code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .84rem; }
