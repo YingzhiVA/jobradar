@@ -9,16 +9,18 @@
 #   Big tech & AI labs (1) — Swiss research centres of global firms; Google,
 #     NVIDIA, Anthropic, Databricks, OpenAI and Hugging Face are in global.yaml
 #   AI & data products (9) — Swiss start-ups and scale-ups selling AI or data
-#   Software, SaaS & telecom (9)
+#   Software, SaaS & telecom (9) — Red Hat is in global.yaml
 #   Consulting & IT services (7)
 #   Banking, insurance & finance data (10) — Schroders and Partners Group
 #     are in global.yaml
 #   Pharma & biotech (4) — Lonza is in global.yaml
-#   Medtech & digital health (8) — SpineArt is in global.yaml
+#   Medtech & digital health (8) — SpineArt and Envista (Nobel Biocare) are
+#     in global.yaml
 #   Robotics, drones & aerospace (13)
 #   Industry, hardware & quantum (10)
 #   Property & climate (6)
-#   Consumer, marketplaces & travel (3)
+#   Consumer, marketplaces & travel (3) — EF Education First is in
+#     global.yaml
 
 boards:
 

@@ -501,6 +501,13 @@ def _fetch_teamtailor(company_name: str, slug: str, client: httpx.Client) -> lis
 # 17 of 26 Swiss postings.
 _WORKDAY_COUNTRY_FACETS = ("locationCountry", "Location_Country")
 
+# A tenant can also give its facets opaque parameter names: Red Hat's are "a"
+# to "e", the country one labelled "Country" (2026-12-01). Its values are bare
+# country names like the facets above, so a facet labelled this way is read the
+# same. Without it Red Hat's board read as single-country and was fetched
+# whole, 26 countries of it.
+_WORKDAY_COUNTRY_FACET_LABEL = "country"
+
 # The first level of Workday's location hierarchy. NVIDIA fills it with bare
 # country names ("Switzerland") and has no country facet of either spelling
 # above, while its `locations` descriptors lead with the country ("Switzerland,
@@ -579,8 +586,9 @@ def _workday_location_facets(
       `locations` descriptors named there, whatever country they're in. This is
       the escape hatch for a board whose location facet has no country dimension
       to read; the descriptors come from the slug's 4th segment.
-    - Board HAS a country facet — `locationCountry` (Novartis) or the
-      `Location_Country` spelling (Julius Baer, Takeda): return `{<that facet>:
+    - Board HAS a country facet — `locationCountry` (Novartis), the
+      `Location_Country` spelling (Julius Baer, Takeda), or one with an opaque
+      parameter labelled "Country" (Red Hat's "a"): return `{<that facet>:
       [ids]}` for matching countries — an empty id list if none match (caller
       treats that as "no in-scope postings"). Checked before `locations`: a
       board with both (Takeda) has the complete Swiss set only on the country
@@ -597,12 +605,16 @@ def _workday_location_facets(
       already in one country and the downstream canton filter trims it.
     """
     by_param: dict[str, list[dict]] = {}
+    labelled_country: list[str] = []
 
     def visit(node: dict) -> None:
         param = node.get("facetParameter")
         children = node.get("values", [])
         if param:
             by_param.setdefault(param, []).extend(children)
+            label = (node.get("descriptor") or "").strip().lower()
+            if label == _WORKDAY_COUNTRY_FACET_LABEL and param not in labelled_country:
+                labelled_country.append(param)
         for child in children:
             if child.get("values"):
                 visit(child)
@@ -637,7 +649,7 @@ def _workday_location_facets(
                 by_descriptor[key] for key in sorted(set(wanted) & set(by_descriptor))
             ]
         }
-    for country_facet in _WORKDAY_COUNTRY_FACETS:
+    for country_facet in (*_WORKDAY_COUNTRY_FACETS, *labelled_country):
         if country_facet in by_param:
             return {country_facet: matching_ids(country_facet, _workday_names_target_country)}
     hierarchy_ids = matching_ids(_WORKDAY_HIERARCHY_COUNTRY_FACET, _workday_names_target_country)
