@@ -4,6 +4,13 @@ What changed, newest first. Users run jobradar from a clone, so the practical
 way to get these is `git pull upstream master` (see docs/SETUP.md); the
 version numbers exist to give changes a name.
 
+## 2.1.1 — One log line per dismissed management demand (2026-12-01)
+
+- **One log line per dismissed management demand.** When the scorer calls a
+  requirement a demand for line management and the wording says otherwise
+  ("lead a cross-functional team"), the run logs "Not a line-management
+  demand" once, naming the posting. It used to log the same line six times.
+
 ## 2.1.0 — Boards read again after a discovery (2026-12-01)
 
 - **join.com boards are read again.** join.com took down the public list of

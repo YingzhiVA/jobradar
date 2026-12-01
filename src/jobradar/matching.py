@@ -550,11 +550,14 @@ def effective_category(requirement: _Requirement) -> str:
     recall-biased reading: a line the model mis-tagged is not trusted to cap a
     posting, and an ambiguous one ("lead and empower a small squad") is given
     the benefit of the doubt. Every other category passes through unchanged.
+
+    Silent: the score, the gate and core-gap lists and the recorded checklist
+    each ask again, so a log line here came six times per requirement.
+    score_posting logs each correction once.
     """
     if requirement.category == "seniority_mismatch" and not _shows_line_management(
         requirement.quote
     ):
-        logger.info("Not a line-management demand, ignored as a gate: %s", requirement.quote)
         return "other"
     return requirement.category
 
@@ -968,6 +971,11 @@ def score_posting(
     if parsed is None:
         return None
 
+    for r in parsed.requirements:
+        if r.category == "seniority_mismatch" and effective_category(r) != r.category:
+            logger.info(
+                "Not a line-management demand, ignored as a gate, for %s: %s", posting.url, r.quote
+            )
     skill_score, gates = compute_skill_score(parsed.requirements)
     # Surface the gates in brief_reason so they show in the report and flow into
     # the Sonnet write-up's "scoring notes" — without needing a new field on

@@ -956,3 +956,37 @@ def test_score_posting_records_the_models_own_call_alongside_the_correction():
     assert (lead.category, lead.model_category) == ("other", "seniority_mismatch")
     assert (plus.strength, plus.model_strength) == ("preferred", "must_have")
     assert scored.unmet_hard_requirements == []
+
+
+def test_a_dismissed_management_demand_is_logged_once_per_posting(caplog):
+    """The scorer, the gate lists and the recorded checklist each re-derive a
+    requirement's category; the log line used to come with every one of them,
+    six times per requirement (NEXT.md, 2026-11-09).
+    """
+    class _Parsed:
+        interest_score = 50
+        best_cv = "pm"
+        brief_reason = "r"
+        requirements = [
+            _Requirement(quote="Capabilities to lead a cross-functional team",
+                         category="seniority_mismatch", strength="must_have", verdict="unmet"),
+            _Requirement(quote="Experience managing a team of five engineers",
+                         category="seniority_mismatch", strength="must_have", verdict="unmet"),
+        ]
+
+    class _Resp:
+        usage = _FakeUsage()
+        parsed_output = _Parsed()
+
+    class _Msgs:
+        def parse(self, **kwargs):
+            return _Resp()
+
+    posting = _postings(1)[0]
+    with caplog.at_level(logging.INFO, logger="jobradar.matching"):
+        score_postings([posting], "profile", _FakeClient(_Msgs()), workers=1)
+    lines = [r.getMessage() for r in caplog.records if "Not a line-management demand" in r.getMessage()]
+    assert lines == [
+        f"Not a line-management demand, ignored as a gate, for {posting.url}: "
+        "Capabilities to lead a cross-functional team"
+    ]
