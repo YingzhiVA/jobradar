@@ -217,3 +217,20 @@ def test_location_desc_prefers_unrestricted_remote_when_remote_ok():
     )
     assert "based in" not in _build_location_desc(constraints)
 
+
+
+def test_board_outcome_reads_blocked_unread_and_selected_boards_from_meta():
+    from jobradar.search.main import board_outcome
+    from jobradar.search.sources.base import FetchResult
+
+    results = [
+        FetchResult("company_pages", [], ok=False, meta={
+            "company_counts": {"NVIDIA": 0, "Roche": 0, "Acme": 0, "Envista": 7},
+            "bot_challenged": ["NVIDIA", "Roche"],
+            "skipped": ["NVIDIA", "Roche", "Acme"],
+        }),
+        FetchResult("web_search", [], ok=True, meta={"queries": ["x"]}),
+        FetchResult("eth_jobs", [], ok=True),
+    ]
+
+    assert board_outcome(results) == (["NVIDIA", "Roche"], ["NVIDIA", "Roche", "Acme"], 4)

@@ -4,6 +4,21 @@ What changed, newest first. Users run jobradar from a clone, so the practical
 way to get these is `git pull upstream master` (see docs/SETUP.md); the
 version numbers exist to give changes a name.
 
+## 2.3.1 — Incomplete runs say why (2026-12-02)
+
+- **An incomplete run says why, once.** When too many of your boards could
+  not be read, the report used to say "company_pages failed or returned
+  nothing usable" and then list the blocked boards in a second warning. It
+  now says "11 of 12 company boards could not be read", names them and the
+  reason in the same warning, and the push headline reads "run incomplete
+  (11 of 12 boards unread)". A source that fails outright is named in words
+  ("the web search failed"), in the report and the email alike.
+- **The bot-check warning no longer blames where the run comes from.** It
+  said Cloudflare's check "answers most home connections", but it has
+  refused home connections too, and in one run let some Workday sites
+  through while refusing others. It now says what holds: a retry within
+  the run doesn't get past the check, a later run often does.
+
 ## 2.3.0 — Abbott, Logitech, Veeda AI and Namespace; blocked boards named (2026-12-02)
 
 - **The shared list adds Abbott, Logitech, Veeda AI and Namespace.**

@@ -2536,5 +2536,8 @@ class CompanyPagesSource:
                 "company_counts": company_counts,
                 "listing_only": listing_only_total,
                 "bot_challenged": challenged,
+                # Every board skipped, for whatever reason: the report says
+                # how many boards went unread when that degrades the run.
+                "skipped": skipped,
             },
         )

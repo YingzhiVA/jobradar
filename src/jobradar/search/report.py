@@ -50,6 +50,7 @@ _SOURCE_LABELS = {
     "eth_jobs": "ETH Zurich job board",
     "arbeitnow": "Arbeitnow job board",
     "fixture": "practice sample",
+    "company_pages": "your company boards",
 }
 
 
@@ -59,28 +60,96 @@ def source_label(source: str) -> str:
     return f"your company boards ({source.replace('_', ' ').title()})"
 
 
-def _degraded_note(failed_sources: list[str]) -> str:
-    return (
-        "⚠️ This run was **incomplete** — the following source(s) failed or "
-        "returned nothing usable: " + ", ".join(failed_sources) + ". Today's "
-        "result may be missing matches those sources would have surfaced; treat "
-        "it as a degraded run, not a confirmed quiet day."
-    )
+# The company-boards source: degraded when too many of its boards can't be
+# read (sources/company_pages._DEGRADED_SKIP_FRACTION), which the notes below
+# say in boards, not as a failed source.
+COMPANY_PAGES = "company_pages"
+
+# What a bot check means for the reader. Not "it depends on where the run
+# comes from": on 2026-12-02 Workday's check refused a home connection, let
+# other Workday hosts through in the same run, and had let the same place
+# through the day before.
+BOT_CHECK_ADVICE = (
+    "A retry within the run doesn't get past the check, but a later run often "
+    "does, and picks up the postings missed here."
+)
+
+
+def _joined(items: list[str]) -> str:
+    """"a", "a and b", "a, b and c"."""
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _named_source(source: str) -> str:
+    label = source_label(source)
+    return label if label.startswith("your ") else f"the {label}"
+
+
+def incomplete_reasons(
+    failed_sources: list[str],
+    unread_boards: list[str] | None = None,
+    boards_total: int = 0,
+    *,
+    short: bool = False,
+) -> list[str]:
+    """Why a degraded run is incomplete, one phrase per cause, for the report,
+    the headline (`short`) and the email. The company boards degrade the run
+    by having too many boards unread, so that cause is told as a count of
+    boards; a source that failed outright is named."""
+    unread_boards = unread_boards or []
+    reasons = []
+    by_boards = COMPANY_PAGES in failed_sources and bool(unread_boards)
+    if by_boards:
+        count = f"{len(unread_boards)} of {boards_total}"
+        reasons.append(f"{count} boards unread" if short else f"{count} company boards could not be read")
+    failed = [s for s in failed_sources if not (s == COMPANY_PAGES and by_boards)]
+    if failed:
+        reasons.append(f"{_joined([_named_source(s) for s in failed])} failed")
+    return reasons or ["a source failed"]
+
+
+def _degraded_note(
+    failed_sources: list[str],
+    unread_boards: list[str],
+    boards_total: int,
+    blocked_boards: list[str],
+) -> str:
+    """The report's warning for an incomplete run. When the company boards
+    are the cause it names the unread boards and, if a bot check refused
+    them, says so here: the blocked-boards note would only repeat it."""
+    reasons = incomplete_reasons(failed_sources, unread_boards, boards_total)
+    by_boards = COMPANY_PAGES in failed_sources and bool(unread_boards)
+    note = "⚠️ This run was **incomplete**: " + reasons[0] + "."
+    blocked: list[str] = []
+    if by_boards:
+        blocked = [b for b in unread_boards if b in blocked_boards]
+        others = [b for b in unread_boards if b not in blocked_boards]
+        if blocked:
+            note += (
+                " Cloudflare's bot check, in front of their job sites, refused this "
+                "run's requests to " + ", ".join(blocked) + "."
+            )
+        if others:
+            note += (" The others" if blocked else " They") + " failed: " + ", ".join(others) + "."
+    if len(reasons) > 1:
+        note += " Also, " + reasons[1] + "."
+    note += " Matches may be missing, so this is not a confirmed quiet day."
+    if blocked:
+        note += " " + BOT_CHECK_ADVICE
+    return note
 
 
 def blocked_note(blocked_boards: list[str]) -> str:
     """Why some boards found nothing: Cloudflare's bot protection refused the
-    run (see sources/backoff.is_bot_challenge). It is said apart from the
-    degraded note because a handful of blocked boards doesn't degrade the run,
-    and because no retry cures it: it depends on where the run comes from."""
+    run (see sources/backoff.is_bot_challenge). On a run that isn't degraded:
+    a handful of blocked boards doesn't make it incomplete, and when they do,
+    the incomplete note says it instead."""
     count = len(blocked_boards)
     return (
         f"⚠️ {count} board{'s' if count != 1 else ''} could not be searched: "
         + ", ".join(blocked_boards)
         + ". Cloudflare's bot check, in front of these job sites, refused this "
-        "run's requests, so their postings are missing from it. Waiting doesn't "
-        "help: the check goes by where a request comes from. It refuses many "
-        "data-centre servers and answers most home connections."
+        "run's requests, so their postings are missing from it. " + BOT_CHECK_ADVICE
     )
 
 
@@ -132,12 +201,14 @@ def render_markdown(
     failed_sources: list[str] | None = None,
     floors: tuple[int, int] | None = None,
     blocked_boards: list[str] | None = None,
+    unread_boards: list[str] | None = None,
+    boards_total: int = 0,
     health: list[Flag] | None = None,
 ) -> str:
     lines = [f"# Job matches — {run_date.isoformat()}", ""]
     lines += _render_run(
         finals, degraded=degraded, failed_sources=failed_sources, floors=floors,
-        blocked_boards=blocked_boards,
+        blocked_boards=blocked_boards, unread_boards=unread_boards, boards_total=boards_total,
     )
     lines += render_health(health or [])
     return "\n".join(lines)
@@ -162,6 +233,8 @@ def render_later_run(
     degraded: bool = False,
     failed_sources: list[str] | None = None,
     blocked_boards: list[str] | None = None,
+    unread_boards: list[str] | None = None,
+    boards_total: int = 0,
     health: list[Flag] | None = None,
 ) -> str:
     """A further run on a day that already has a report, as a section to add
@@ -170,7 +243,8 @@ def render_later_run(
     lines = ["", f"## Later run at {run_at.strftime('%H:%M')}", ""]
     lines += _render_run(
         finals, degraded=degraded, failed_sources=failed_sources,
-        blocked_boards=blocked_boards, empty="No new matches in this run.",
+        blocked_boards=blocked_boards, unread_boards=unread_boards, boards_total=boards_total,
+        empty="No new matches in this run.",
     )
     lines += render_health(health or [])
     return "\n".join(lines)
@@ -183,16 +257,21 @@ def _render_run(
     failed_sources: list[str] | None = None,
     floors: tuple[int, int] | None = None,
     blocked_boards: list[str] | None = None,
+    unread_boards: list[str] | None = None,
+    boards_total: int = 0,
     empty: str = (
         "No matches today. This is a valid, expected outcome — not every "
         "day has a posting worth surfacing."
     ),
 ) -> list[str]:
     lines: list[str] = []
+    blocked_boards = blocked_boards or []
+    unread_boards = unread_boards or []
     if degraded:
-        lines.append(_degraded_note(failed_sources or []))
+        lines.append(_degraded_note(failed_sources or [], unread_boards, boards_total, blocked_boards))
         lines.append("")
-    if blocked_boards:
+    told = degraded and COMPANY_PAGES in (failed_sources or []) and unread_boards
+    if blocked_boards and not told:
         lines.append(blocked_note(blocked_boards))
         lines.append("")
 
@@ -243,16 +322,20 @@ def render_summary(
     degraded: bool = False,
     failed_sources: list[str] | None = None,
     blocked_boards: list[str] | None = None,
+    unread_boards: list[str] | None = None,
+    boards_total: int = 0,
     health: list[Flag] | None = None,
 ) -> dict:
     failed_sources = failed_sources or []
     blocked_boards = blocked_boards or []
+    unread_boards = unread_boards or []
     best = [f for f in finals if f.tier == "best"]
     okay = [f for f in finals if f.tier == "okay"]
 
     if not finals and degraded:
         # Don't let a broken run masquerade as a quiet day in the push headline.
-        headline = f"No matches — run incomplete ({', '.join(failed_sources)} failed)"
+        reasons = incomplete_reasons(failed_sources, unread_boards, boards_total, short=True)
+        headline = f"No matches — run incomplete ({'; '.join(reasons)})"
     elif not finals and blocked_boards:
         # Not a confirmed quiet day either: say so where it is read first.
         count = len(blocked_boards)
@@ -281,6 +364,9 @@ def render_summary(
         "degraded": degraded,
         "failed_sources": failed_sources,
         "blocked_boards": blocked_boards,
+        # For the email's note on an incomplete run (notify._health_section).
+        "unread_boards": unread_boards,
+        "boards_total": boards_total,
         "best_count": len(best),
         "okay_count": len(okay),
         # Run-health flags (search/run_health.py); the email reads the ones
@@ -317,6 +403,8 @@ def write_report(
     run_at: datetime | None = None,
     floors: tuple[int, int] | None = None,
     blocked_boards: list[str] | None = None,
+    unread_boards: list[str] | None = None,
+    boards_total: int = 0,
     health: list[Flag] | None = None,
 ) -> tuple[Path, Path | None]:
     """Write the day's report and latest.json.
@@ -353,6 +441,8 @@ def write_report(
                     degraded=degraded,
                     failed_sources=failed_sources,
                     blocked_boards=blocked_boards,
+                    unread_boards=unread_boards,
+                    boards_total=boards_total,
                     health=health,
                 )
             )
@@ -364,6 +454,8 @@ def write_report(
                 degraded=degraded,
                 failed_sources=failed_sources,
                 blocked_boards=blocked_boards,
+                unread_boards=unread_boards,
+                boards_total=boards_total,
                 health=health,
             ),
             encoding="utf-8",
@@ -374,7 +466,8 @@ def write_report(
         json.dumps(
             render_summary(
                 finals, run_date, degraded=degraded, failed_sources=failed_sources,
-                blocked_boards=blocked_boards, health=health,
+                blocked_boards=blocked_boards, unread_boards=unread_boards,
+                boards_total=boards_total, health=health,
             ),
             indent=2,
         ),

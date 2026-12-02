@@ -1360,6 +1360,7 @@ def test_company_pages_names_boards_behind_a_cloudflare_challenge(monkeypatch):
     assert "3 of 11 companies skipped: Roche, Novartis, Plain" in result.detail
     assert result.detail.endswith("; blocked by a Cloudflare bot challenge: Roche, Novartis")
     assert result.meta["bot_challenged"] == ["Roche", "Novartis"]
+    assert result.meta["skipped"] == ["Roche", "Novartis", "Plain"]
 
 
 def test_company_pages_without_a_challenge_says_nothing_of_cloudflare(monkeypatch):
