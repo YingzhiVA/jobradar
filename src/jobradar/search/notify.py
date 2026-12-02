@@ -33,6 +33,7 @@ from pathlib import Path
 import markdown
 from dotenv import load_dotenv
 
+from .report import BOT_CHECK_ADVICE, incomplete_reasons
 from .run_health import readable, subjects_beyond
 
 logger = logging.getLogger(__name__)
@@ -106,15 +107,18 @@ def _health_section(summary: dict) -> list[str]:
     blocked, and the run-health warnings worth a look. Nothing on a clean run."""
     lines: list[str] = []
     if summary.get("degraded"):
-        failed = ", ".join(summary.get("failed_sources") or [])
-        lines.append(f"Degraded run - source(s) failed: {failed}. Result may be incomplete.")
+        reasons = incomplete_reasons(
+            summary.get("failed_sources") or [],
+            summary.get("unread_boards") or [],
+            summary.get("boards_total") or 0,
+        )
+        lines.append(f"Incomplete run - {'; '.join(reasons)}. Matches may be missing.")
         lines.append("")
     blocked = summary.get("blocked_boards") or []
     if blocked:
         lines.append(
             f"Not searched - {len(blocked)} board(s) refused this run at Cloudflare's bot check: "
-            f"{', '.join(blocked)}. Their postings are missing. The check goes by where a run "
-            "comes from: it refuses many data-centre servers and answers most home connections."
+            f"{', '.join(blocked)}. Their postings are missing. {BOT_CHECK_ADVICE}"
         )
         lines.append("")
     health = _health_to_email(summary)

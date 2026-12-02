@@ -42,16 +42,15 @@ def test_summary_no_matches_not_degraded():
 def test_summary_no_matches_degraded_headline_names_failed_source():
     # A broken run must NOT read as a quiet day in the push headline.
     summary = render_summary([], RUN_DATE, degraded=True, failed_sources=["web_search"])
-    assert "incomplete" in summary["headline"]
-    assert "web_search" in summary["headline"]
+    assert summary["headline"] == "No matches — run incomplete (the web search failed)"
     assert summary["degraded"] is True
     assert summary["failed_sources"] == ["web_search"]
 
 
 def test_markdown_no_matches_degraded_includes_warning():
     md = render_markdown([], RUN_DATE, degraded=True, failed_sources=["web_search"])
-    assert "incomplete" in md.lower()
-    assert "web_search" in md
+    assert "This run was **incomplete**: the web search failed." in md
+    assert "web_search" not in md  # the source's readable name, not its id
     # The plain quiet-day line should still be there too.
     assert "No matches today" in md
 
@@ -141,9 +140,80 @@ def test_summary_without_blocked_boards_lists_none():
 def test_markdown_explains_blocked_boards():
     md = render_markdown([_final()], RUN_DATE, blocked_boards=["Roche", "Novartis"])
     assert "2 boards could not be searched: Roche, Novartis" in md
-    assert "Cloudflare" in md and "home connections" in md
+    assert "Cloudflare" in md
+    # Not "it depends on where the run comes from": on 2026-12-02 the check
+    # refused a home connection, and a later run had got through before.
+    assert "home connections" not in md
+    assert "a later run often does" in md
     assert "Analytics Engineer" in md
+
+
+_BLOCKED = ["NVIDIA", "Roche", "Novartis"]
+
+
+def test_markdown_says_a_run_is_incomplete_in_boards_when_boards_degraded_it():
+    # The 2026-12-02 16:17 rerun: 12 boards selected, 11 refused by the bot
+    # check. It used to say "company_pages failed or returned nothing usable"
+    # and then list the boards again in a second warning.
+    md = render_markdown(
+        [], RUN_DATE, degraded=True, failed_sources=["company_pages"],
+        blocked_boards=_BLOCKED, unread_boards=_BLOCKED, boards_total=4,
+    )
+    assert "This run was **incomplete**: 3 of 4 company boards could not be read." in md
+    assert "refused this run's requests to NVIDIA, Roche, Novartis." in md
+    assert "a later run often does" in md
+    assert "company_pages" not in md and "nothing usable" not in md
+    assert "could not be searched" not in md  # said once, in the incomplete note
+
+
+def test_markdown_names_boards_that_failed_for_other_reasons_and_other_sources():
+    md = render_markdown(
+        [], RUN_DATE, degraded=True, failed_sources=["company_pages", "web_search"],
+        blocked_boards=["Roche"], unread_boards=["Roche", "Acme"], boards_total=5,
+    )
+    assert "2 of 5 company boards could not be read." in md
+    assert "refused this run's requests to Roche. The others failed: Acme." in md
+    assert "Also, the web search failed." in md
+
+
+def test_markdown_without_blocked_boards_gives_no_bot_check_advice_when_incomplete():
+    md = render_markdown(
+        [], RUN_DATE, degraded=True, failed_sources=["company_pages"],
+        unread_boards=["Acme", "Foo"], boards_total=5,
+    )
+    assert "2 of 5 company boards could not be read. They failed: Acme, Foo." in md
+    assert "Cloudflare" not in md
+
+
+def test_markdown_names_the_company_boards_when_the_whole_source_failed():
+    # The source raised: no board list to count.
+    md = render_markdown([], RUN_DATE, degraded=True, failed_sources=["company_pages"])
+    assert "This run was **incomplete**: your company boards failed." in md
+
+
+def test_markdown_keeps_the_blocked_note_when_another_source_degraded_the_run():
+    md = render_markdown(
+        [], RUN_DATE, degraded=True, failed_sources=["web_search"], blocked_boards=["Roche"],
+    )
+    assert "This run was **incomplete**: the web search failed." in md
+    assert "1 board could not be searched: Roche." in md
+    assert md.count("a later run often does") == 1
+
+
+def test_summary_headline_counts_unread_boards_when_they_degraded_the_run():
+    summary = render_summary(
+        [], RUN_DATE, degraded=True, failed_sources=["company_pages"],
+        blocked_boards=_BLOCKED, unread_boards=_BLOCKED, boards_total=12,
+    )
+    assert summary["headline"] == "No matches — run incomplete (3 of 12 boards unread)"
+    assert summary["unread_boards"] == _BLOCKED
+    assert summary["boards_total"] == 12
 
 
 def test_markdown_without_blocked_boards_says_nothing_of_them():
     assert "Cloudflare" not in render_markdown([], RUN_DATE)
+
+
+def test_markdown_degraded_without_named_sources_still_says_why():
+    md = render_markdown([], RUN_DATE, degraded=True)
+    assert "This run was **incomplete**: a source failed." in md

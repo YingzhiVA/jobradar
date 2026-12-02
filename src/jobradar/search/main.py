@@ -204,6 +204,21 @@ def _fetch_all(sources: list) -> list[FetchResult]:
     return results
 
 
+def board_outcome(fetch_results: list[FetchResult]) -> tuple[list[str], list[str], int]:
+    """The boards a bot check refused, every board left unread, and how many
+    boards were selected, from the sources' meta (company_pages sets it).
+
+    Blocked boards are too few, as a rule, to degrade the run, but the report
+    and email name them, since a retry within the run won't reach them (a
+    later run often does). When too many boards go unread the run is
+    degraded, and the report says so in boards rather than as a failed source.
+    """
+    blocked = [name for r in fetch_results for name in (r.meta or {}).get("bot_challenged", [])]
+    unread = [name for r in fetch_results for name in (r.meta or {}).get("skipped", [])]
+    total = sum(len((r.meta or {}).get("company_counts", {})) for r in fetch_results)
+    return blocked, unread, total
+
+
 def _drop_uncorroborated(postings: list[RawPosting]) -> tuple[list[RawPosting], list[RawPosting]]:
     """Split postings into (kept, dropped), dropping only those where BOTH weak
     staleness signals agree: the liveness check couldn't confirm the link, and
@@ -376,12 +391,7 @@ def _run(
     # "nothing matched today" apart from "discovery silently broke".
     failed_sources = [r.name for r in fetch_results if not r.ok]
     degraded = bool(failed_sources)
-    # Boards a bot check refused (company_pages' meta): too few, as a rule, to
-    # degrade the run, but the report and email name them, since no retry or
-    # later run from the same place will reach them.
-    blocked_boards = [
-        name for r in fetch_results for name in (r.meta or {}).get("bot_challenged", [])
-    ]
+    blocked_boards, unread_boards, boards_total = board_outcome(fetch_results)
     if degraded:
         logger.warning("Run is degraded — failed/unreliable sources: %s", ", ".join(failed_sources))
     logger.info(
@@ -489,6 +499,8 @@ def _run(
             degraded=degraded,
             failed_sources=failed_sources,
             blocked_boards=blocked_boards,
+            unread_boards=unread_boards,
+            boards_total=boards_total,
             practice=practice,
             floors=(thresholds.min_skill, thresholds.min_interest) if practice else None,
             health=health_flags,

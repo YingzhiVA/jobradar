@@ -86,8 +86,21 @@ def test_build_message_includes_headline_and_matches():
 def test_build_message_notes_degraded():
     summary = {"headline": "No matches — run incomplete", "matches": [], "degraded": True, "failed_sources": ["web_search"]}
     _subject, body = build_message(summary)
-    assert "Degraded run" in body
-    assert "web_search" in body
+    assert "Incomplete run - the web search failed. Matches may be missing." in body
+    assert "web_search" not in body
+
+
+def test_build_message_counts_unread_boards_when_they_made_the_run_incomplete():
+    summary = {
+        "headline": "No matches — run incomplete (11 of 12 boards unread)", "matches": [],
+        "degraded": True, "failed_sources": ["company_pages"],
+        "unread_boards": ["NVIDIA"] * 11, "boards_total": 12, "blocked_boards": ["NVIDIA"] * 11,
+    }
+    _subject, body = build_message(summary)
+    assert "Incomplete run - 11 of 12 company boards could not be read." in body
+    assert "company_pages" not in body
+    assert "home connections" not in body
+    assert "a later run often does" in body
 
 
 def test_build_message_handles_missing_fields():
@@ -173,7 +186,7 @@ def test_build_message_puts_run_health_before_the_matches():
     }
     _subject, body = build_message(summary)
     order = [body.index(s) for s in (
-        "## Run health", "Degraded run", "Cloudflare", "New: liveness: … answered 403 (2 times)",
+        "## Run health", "Incomplete run", "Cloudflare", "New: liveness: … answered 403 (2 times)",
         "## Matches", "[OKAY] PM @ Co", "Run date: 2026-11-27",
     )]
     assert order == sorted(order)
