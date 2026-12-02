@@ -4,6 +4,25 @@ What changed, newest first. Users run jobradar from a clone, so the practical
 way to get these is `git pull upstream master` (see docs/SETUP.md); the
 version numbers exist to give changes a name.
 
+## 2.3.0 — Abbott, Logitech, Veeda AI and Namespace; blocked boards named (2026-12-02)
+
+- **The shared list adds Abbott, Logitech, Veeda AI and Namespace.**
+  Abbott's careers site fronts a global Workday board kept to your country:
+  in Switzerland about a dozen postings, most in Basel (established pharma),
+  a few in Baar and Zurich; in the UK about 40. Logitech's Workday board has
+  a handful in Lausanne and London. Veeda AI (world models for physical AI,
+  Toronto and Zurich) and Namespace (CI and build infrastructure,
+  Switzerland and the US) post on Ashby. Select any of them by name in
+  `companies.yaml`.
+- **A board blocked partway through is named, not counted as empty.** When a
+  job site's Cloudflare bot check let the job list through but refused the
+  requests for each posting, the board came back with no postings and the
+  report didn't list it among the blocked ones: it read as a quiet day.
+  It is now named in the report's warning like any other blocked board, and
+  its postings arrive on the next run that gets through. Workday, Avature,
+  SuccessFactors, BrassRing, Prospective, onlyfy, Breezy and Personio boards
+  are covered.
+
 ## 2.2.0 — Envista, EF and Red Hat join the shared list (2026-12-01)
 
 - **The shared list adds Envista (Nobel Biocare), EF Education First and
