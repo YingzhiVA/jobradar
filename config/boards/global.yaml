@@ -8,13 +8,13 @@
 # spelled the same: the setup UI merges this file with the market's into one
 # list by industry, so a heading spelled differently shows as a section of
 # its own. Sections, in the market files' order (boards in each):
-#   Big tech & AI labs (6)
+#   Big tech & AI labs (7)
 #   AI & data products (1)
-#   Software, SaaS & telecom (1)
+#   Software, SaaS & telecom (2)
 #   Banking, insurance & finance data (2)
 #   Pharma & biotech (1)
-#   Medtech & digital health (2)
-#   Consumer, marketplaces & travel (1)
+#   Medtech & digital health (3)
+#   Consumer, marketplaces & travel (2)
 
 boards:
 
@@ -51,6 +51,14 @@ boards:
   - name: Hugging Face
     ats: workable
     slug: huggingface
+  # Physical-AI lab (multimodal world models for robotics), HQ in Toronto. A
+  # small Ashby board (~12 postings); most technical roles name Toronto as
+  # their location and Zürich among the secondary ones, which the location
+  # gate passes. In Switzerland: a Zurich office, 9 of 12 postings on
+  # 2026-12-02. No UK roles then.
+  - name: Veeda AI
+    ats: ashby
+    slug: veeda-ai
 
   # ── AI & data products ─────────────────────────────────────────────────────
   # Vegetation intelligence for utilities (satellite imagery + ML), remote-
@@ -71,6 +79,14 @@ boards:
   - name: Red Hat
     ats: workday
     slug: redhat:wd5:jobs
+  # Developer infrastructure: fast CI runners, remote builds and caches. A
+  # small Ashby board (~14 postings) split between Switzerland and the US,
+  # some Swiss roles also open in Germany and the UK; trimmed by the location
+  # gate. In Switzerland: 7 postings on 2026-12-02, located only as
+  # "Switzerland".
+  - name: Namespace
+    ats: ashby
+    slug: namespace
 
   # ── Banking, insurance & finance data ──────────────────────────────────────
   # UK-HQ asset manager. An Oracle Recruiting Cloud site (~65 postings, a
@@ -112,6 +128,15 @@ boards:
   - name: Envista (Nobel Biocare)
     ats: workday
     slug: envista:wd1:envistacareers
+  # US-HQ diagnostics, medical devices, nutrition and branded generics.
+  # jobs.abbott is a Phenom front-end; its apply links point at a global
+  # Workday board (2000+ postings) with a Location_Country facet, scoped to
+  # the market's country server-side. UK: 40-odd, Witney (diabetes care) and
+  # Maidenhead the largest. In Switzerland: about 12, most in Basel (the
+  # Established Pharmaceuticals Division), a few in Baar and Zurich.
+  - name: Abbott
+    ats: workday
+    slug: abbott:wd5:abbottcareers
 
   # ── Consumer, marketplaces & travel ────────────────────────────────────────
   # Language travel and education, headquartered in Switzerland. jobs.ef.com
@@ -121,3 +146,11 @@ boards:
   - name: EF Education First
     ats: oracle
     slug: fa-evad-saasfaprod1.fa.ocs.oraclecloud.com:CX_1001
+  # Computer peripherals and consumer electronics, HQ in Lausanne and San
+  # Jose. The careers pages on logitech.com link to a global Workday board
+  # (~200 postings) with a locationCountry facet, scoped to the market's
+  # country server-side; UK: London, a handful. In Switzerland: Lausanne
+  # only, 7 postings on 2026-12-02.
+  - name: Logitech
+    ats: workday
+    slug: logitech:wd5:Logitech

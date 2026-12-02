@@ -34,6 +34,7 @@ from jobradar.search.sources.company_pages import (
     _workday_location_facets,
     parse_join_company,
     _fetch_oracle,
+    _raise_if_challenged,
     LISTING_ROWS_ONLY,
 )
 
@@ -897,6 +898,73 @@ def test_workday_skips_posting_closed_mid_pagination():
     postings = _fetch_workday("Acme", "acme:wd3:S", client)
 
     assert [p.title for p in postings] == ["Open Role"]  # closed one skipped, run continues
+
+
+class _ChallengedResp(_Resp):
+    """A detail reply that is Cloudflare's bot challenge, not the posting."""
+
+    def __init__(self, url="https://x.wd3.myworkdayjobs.com/S/job/Basel/A"):
+        super().__init__({}, status=429)
+        self.text = ""
+        self._request = httpx.Request("GET", url)
+
+    def raise_for_status(self):
+        response = httpx.Response(429, headers={"cf-mitigated": "challenge"}, request=self._request)
+        raise httpx.HTTPStatusError("429 Too Many Requests", request=self._request, response=response)
+
+
+def _status_error(status, headers=None):
+    request = httpx.Request("GET", "https://x.example.com/job/1")
+    response = httpx.Response(status, headers=headers or {}, request=request)
+    return httpx.HTTPStatusError(f"{status}", request=request, response=response)
+
+
+def test_raise_if_challenged_lets_only_a_bot_challenge_through():
+    with pytest.raises(httpx.HTTPStatusError):
+        _raise_if_challenged(_status_error(429, {"cf-mitigated": "challenge"}))
+    # A closed posting, a plain rate limit, a network error and a parse error
+    # stay per-posting skips.
+    _raise_if_challenged(_status_error(404))
+    _raise_if_challenged(_status_error(429))
+    _raise_if_challenged(httpx.ConnectError("refused"))
+    _raise_if_challenged(ValueError("no preload"))
+    _raise_if_challenged(httpx.HTTPStatusError("error", request=None, response=None))
+
+
+def _wd_challenged_details_client():
+    pages = {0: {"total": 2, "jobPostings": [
+        {"externalPath": "/job/Basel/A", "title": "A"},
+        {"externalPath": "/job/Basel/B", "title": "B"}]}}
+    details = {"/job/Basel/A": _ChallengedResp(), "/job/Basel/B": _ChallengedResp()}
+    return _WorkdayClient(_WD_FACETS_CH, pages, details)
+
+
+def test_workday_detail_challenge_ends_the_board_instead_of_emptying_it():
+    # Abbott on 2026-12-02: the listing got through, every detail call was
+    # challenged, and the board came back as 0 postings, not as blocked.
+    client = _wd_challenged_details_client()
+
+    with pytest.raises(httpx.HTTPStatusError):
+        _fetch_workday("Acme", "acme:wd3:S", client)
+    assert client.detail_calls == 1  # stops at the first challenge
+
+
+def test_company_pages_names_a_board_challenged_on_its_detail_calls(monkeypatch):
+    client = _wd_challenged_details_client()
+    monkeypatch.setitem(
+        _FETCHERS, "wd-detail-challenged",
+        lambda name, slug, _client, **kwargs: _fetch_workday(name, "acme:wd3:S", client),
+    )
+    monkeypatch.setitem(_FETCHERS, "fake", _working)
+    companies = _companies(working=3, broken=0) + [
+        {"name": "Abbott", "ats": "wd-detail-challenged", "slug": "abbott"},
+    ]
+
+    result = CompanyPagesSource(companies).fetch()
+
+    assert result.meta["bot_challenged"] == ["Abbott"]
+    assert result.meta["company_counts"]["Abbott"] == 0
+    assert result.detail.endswith("; blocked by a Cloudflare bot challenge: Abbott")
 
 
 def test_workday_skips_non_applyable_posting():

@@ -295,6 +295,26 @@ def _fetch_smartrecruiters(
     return postings
 
 
+def _raise_if_challenged(exc: Exception) -> None:
+    """Re-raise a Cloudflare bot challenge met on a per-posting request.
+
+    The connectors skip a posting whose own page or detail call fails: it
+    usually closed since the listing. A bot challenge is not that: the site
+    is refusing this run, so every remaining posting would fail the same way
+    and the board would read as empty, quiet rather than blocked (Abbott's
+    Workday board on 2026-12-02: listing through, every detail challenged).
+    Raised, it ends the board, and CompanyPagesSource names it among the
+    boards behind a challenge. The postings come back on the next run that
+    gets through, since none of them was marked seen.
+    """
+    if (
+        isinstance(exc, httpx.HTTPStatusError)
+        and exc.response is not None
+        and is_bot_challenge(exc.response)
+    ):
+        raise exc
+
+
 def _personio_page_description(url: str, client: httpx.Client) -> str:
     """A Personio posting's description from its job page, whose schema.org
     JobPosting carries the full ad. Empty when the page can't be read or has
@@ -303,6 +323,7 @@ def _personio_page_description(url: str, client: httpx.Client) -> str:
         resp = client.get(url, follow_redirects=True)
         resp.raise_for_status()
     except httpx.HTTPError as exc:
+        _raise_if_challenged(exc)
         logger.info("Personio posting %s has no description in the feed and its page failed: %s", url, exc)
         return ""
     posting = _job_posting_ld(resp.text) or {}
@@ -761,6 +782,7 @@ def _fetch_workday(
                 detail = client.get(base + external_path)
                 detail.raise_for_status()
             except httpx.HTTPError as exc:
+                _raise_if_challenged(exc)
                 logger.info("Skipping closed/unavailable %s posting %s: %s", company_name, external_path, exc)
                 continue
             info = detail.json().get("jobPostingInfo") or {}
@@ -1125,6 +1147,7 @@ def _fetch_avature(
             detail = client.get(url, follow_redirects=True)
             detail.raise_for_status()
         except httpx.HTTPError as exc:
+            _raise_if_challenged(exc)
             logger.info("Skipping unavailable %s posting %s: %s", company_name, url, exc)
             continue
         title_match = _AVATURE_OG_TITLE_RE.search(detail.text)
@@ -1270,6 +1293,7 @@ def _fetch_successfactors(
                 detail = client.get(url, follow_redirects=True)
                 detail.raise_for_status()
             except httpx.HTTPError as exc:
+                _raise_if_challenged(exc)
                 logger.info("Skipping unavailable %s posting %s: %s", company_name, url, exc)
                 continue
             postings.append(
@@ -1590,6 +1614,7 @@ def _fetch_brassring(
             detail.raise_for_status()
             job = _brassring_preload(detail.text).get("Jobdetails") or {}
         except (httpx.HTTPError, ValueError) as exc:
+            _raise_if_challenged(exc)
             logger.info("Skipping unavailable %s posting %s: %s", company_name, url, exc)
             continue
         if job.get("isActive") is False:
@@ -1768,6 +1793,7 @@ def _fetch_prospective(
             detail = client.get(item["url"], follow_redirects=True)
             detail.raise_for_status()
         except httpx.HTTPError as exc:
+            _raise_if_challenged(exc)
             logger.info("Skipping unavailable %s posting %s: %s", company_name, item["url"], exc)
             continue
         posting = _job_posting_ld(detail.text) or {}
@@ -1910,6 +1936,7 @@ def _fetch_onlyfy(
             detail = get(f"{base}/job/show/{job_id}/full", {"lang": "en", "mode": "candidate"})
             detail.raise_for_status()
         except httpx.HTTPError as exc:
+            _raise_if_challenged(exc)
             logger.info("Skipping unavailable %s posting %s: %s", company_name, job_id, exc)
             continue
         city, _, rest = info.partition("|")
@@ -2063,6 +2090,7 @@ def _fetch_breezy(
             detail = client.get(url)
             detail.raise_for_status()
         except httpx.HTTPError as exc:
+            _raise_if_challenged(exc)
             # Closed between the listing call and this one.
             logger.info("Skipping unavailable %s posting %s: %s", company_name, url, exc)
             continue

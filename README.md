@@ -9,8 +9,8 @@ postings that clear the skill and interest floors you set get through, up to
 a number per day you also set, and a day with nothing is a normal day.
 
 It finds postings itself: from the company career pages you choose (a
-catalogue of 94 company boards across 21 applicant-tracking systems ships
-with it — 80 Swiss, 14 global — grouped by industry, and none is scanned
+catalogue of 98 company boards across 21 applicant-tracking systems ships
+with it — 80 Swiss, 18 global — grouped by industry, and none is scanned
 until you pick it), and from Claude's web search. It never scrapes or
 automates aggregator sites such as LinkedIn, where that is explicitly
 forbidden. When you decide to apply, it drafts a tailored CV and cover
@@ -325,7 +325,7 @@ Three phases, each its own module, sharing the profile you set up once:
 1. **Company discovery** (`jobradar.discovery`), occasional: find companies
    worth scanning and feed them into `config/companies.yaml`. Optional; the
    shipped catalogue in `config/boards/` already covers 80 boards for
-   Switzerland, plus 14 global ones.
+   Switzerland, plus 18 global ones.
 2. **Search** (`jobradar.search`), the daily run: fetch postings, filter,
    score, report the few worth your time.
 3. **Apply** (`jobradar.apply`), on demand: turn chosen postings into
