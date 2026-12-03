@@ -215,10 +215,12 @@ def find_moved_boards(results: list[BoardResult], client: httpx.Client) -> None:
     from .discovery.discover import _LEDGER_PATH, probe_company
 
     ledger = discovery_ledger.load_ledger(_LEDGER_PATH)
+    # An ATS that refuses one lookup is not asked again for the next ones.
+    refused: set[str] = set()
     for result in broken:
         skip = {(result.ats, result.slug)} | discovery_ledger.rejected_boards(ledger, result.name)
         try:
-            match = probe_company(result.name, client, skip=skip)
+            match = probe_company(result.name, client, skip=skip, refused=refused)
         except Exception as exc:  # noqa: BLE001 - a failed probe only loses the hint
             logger.warning("Probing other ATSs for %s failed: %s", result.name, exc)
             continue

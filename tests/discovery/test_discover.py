@@ -16,10 +16,14 @@ from jobradar.discovery.discover import (
 
 
 class _FakeResponse:
-    def __init__(self, status_code: int, json_data: dict | list | None = None, text: str = ""):
+    def __init__(
+        self, status_code: int, json_data: dict | list | None = None, text: str = "",
+        headers: dict[str, str] | None = None,
+    ):
         self.status_code = status_code
         self._json_data = json_data
         self.text = text
+        self.headers = headers or {}
 
     def json(self):
         if self._json_data is None:
@@ -39,8 +43,10 @@ class _FakeClient:
 
     def __init__(self, responses: dict[str, _FakeResponse]):
         self._responses = responses
+        self.requested: list[str] = []
 
     def get(self, url: str, params: dict | None = None) -> _FakeResponse:
+        self.requested.append(url)
         return self._responses.get(url, _FakeResponse(404))
 
 
@@ -442,7 +448,7 @@ def test_discover_merges_and_dedupes_both_sources(monkeypatch):
     )
     probed = []
 
-    def fake_probe(name, client, skip=None):
+    def fake_probe(name, client, skip=None, refused=None):
         probed.append(name)
         if name == "Gamma":
             return None  # not on any ATS
@@ -476,7 +482,7 @@ def test_load_seed_companies_missing_file(tmp_path):
 def test_discover_probes_seed_names(monkeypatch):
     probed = []
 
-    def fake_probe(name, client, skip=None):
+    def fake_probe(name, client, skip=None, refused=None):
         probed.append(name)
         return CompanyMatch(name=name, ats="lever", slug=name.lower())
 
@@ -497,7 +503,7 @@ def test_discover_skips_web_search_when_disabled(monkeypatch):
         return ["ShouldNotAppear"]
 
     monkeypatch.setattr(discover_mod, "search_company_names", fake_search)
-    monkeypatch.setattr(discover_mod, "probe_company", lambda n, c, skip=None: None)
+    monkeypatch.setattr(discover_mod, "probe_company", lambda n, c, skip=None, refused=None: None)
 
     discover([], client=object(), use_web_search=False, seed_names=["Acme"])
     assert called["search"] is False
@@ -516,7 +522,7 @@ def test_discover_treats_catalogue_companies_as_known(monkeypatch):
 
     probed = []
     monkeypatch.setattr(discover_mod, "search_company_names", fake_search)
-    monkeypatch.setattr(discover_mod, "probe_company", lambda n, c, skip=None: probed.append(n) or None)
+    monkeypatch.setattr(discover_mod, "probe_company", lambda n, c, skip=None, refused=None: probed.append(n) or None)
 
     discover([], client=object(), seed_names=["Verity"], catalog_names=["Frontify", "Verity"])
 
@@ -537,7 +543,7 @@ def test_discover_skips_ledger_known_and_records_outcomes(monkeypatch):
 
     probed = []
 
-    def fake_probe(name, client, skip=None):
+    def fake_probe(name, client, skip=None, refused=None):
         probed.append(name)
         return CompanyMatch(name=name, ats="lever", slug=name.lower()) if name == "NewCo" else None
 
@@ -569,7 +575,7 @@ def test_discover_passes_known_set_as_exclusion(monkeypatch):
         return []
 
     monkeypatch.setattr(discover_mod, "search_company_names", fake_search)
-    monkeypatch.setattr(discover_mod, "probe_company", lambda n, c, skip=None: None)
+    monkeypatch.setattr(discover_mod, "probe_company", lambda n, c, skip=None, refused=None: None)
 
     from datetime import datetime, timezone
 
@@ -595,7 +601,7 @@ def test_discover_reprobes_drops_from_an_older_ats_set(monkeypatch):
     now = datetime(2026, 6, 17, tzinfo=timezone.utc)
     monkeypatch.setattr(discover_mod, "search_company_names", lambda c, intent, exclude=None, market=None: ["OldDrop"])
     probed = []
-    monkeypatch.setattr(discover_mod, "probe_company", lambda n, c, skip=None: probed.append(n) or None)
+    monkeypatch.setattr(discover_mod, "probe_company", lambda n, c, skip=None, refused=None: probed.append(n) or None)
 
     ledger = {}
     discovery_ledger.record(ledger, "OldDrop", "dropped", now, "old-ats-set")  # different version
@@ -621,3 +627,112 @@ def test_render_suggestions_yaml_with_matches():
     assert "company_name: 'Stripe'" in text
     assert "name: Acme Co" in text
     assert "ats: lever" in text
+
+
+_WORKABLE = "https://apply.workable.com/api/v1/widget/accounts/{}?details=true"
+
+
+def test_probe_stops_asking_an_ats_that_refused():
+    # Workable answers a run of misses with a 429 on every request from the
+    # address. Once it has refused, the rest of the run leaves it alone.
+    fake_client = _FakeClient(
+        {_WORKABLE.format(slug): _FakeResponse(429) for slug in ("acme", "beta", "gamma")}
+    )
+    refused: set[str] = set()
+
+    assert probe_company("Acme", fake_client, refused=refused) is None
+    assert refused == {"workable"}
+    assert probe_company("Beta", fake_client, refused=refused) is None
+    assert probe_company("Gamma", fake_client, refused=refused) is None
+
+    workable = [u for u in fake_client.requested if "workable.com" in u]
+    assert workable == [_WORKABLE.format("acme")]
+    # The other ATSs are still asked for every name.
+    assert sum("api.ashbyhq.com" in u for u in fake_client.requested) == 3
+
+
+def test_probe_counts_a_bot_check_as_a_refusal():
+    fake_client = _FakeClient(
+        {
+            "https://boards-api.greenhouse.io/v1/boards/acme/jobs": _FakeResponse(
+                403, headers={"cf-mitigated": "challenge"}
+            ),
+            "https://api.lever.co/v0/postings/acme?mode=json": _FakeResponse(200, [{"id": "1"}]),
+        }
+    )
+    refused: set[str] = set()
+
+    match = probe_company("Acme", fake_client, refused=refused)
+
+    assert refused == {"greenhouse"}
+    assert (match.ats, match.slug) == ("lever", "acme")
+
+
+def test_probe_without_a_refused_set_reads_a_refusal_as_a_miss():
+    fake_client = _FakeClient(
+        {
+            _WORKABLE.format("acme"): _FakeResponse(429),
+            _WORKABLE.format("beta"): _FakeResponse(429),
+        }
+    )
+    assert probe_company("Acme", fake_client) is None
+    assert probe_company("Beta", fake_client) is None
+    assert sum("workable.com" in u for u in fake_client.requested) == 2
+
+
+def test_discover_records_names_a_refusal_kept_from_a_verdict(monkeypatch):
+    from datetime import datetime, timezone
+
+    from jobradar.discovery import discovery_ledger
+
+    now = datetime(2026, 12, 1, tzinfo=timezone.utc)
+
+    def fake_probe(name, client, skip=None, refused=None):
+        if name == "Early":
+            return None  # probed before any refusal: a real miss
+        refused.add("workable")  # Workable refuses from here on
+        return CompanyMatch(name=name, ats="lever", slug="found") if name == "Found" else None
+
+    monkeypatch.setattr(discover_mod, "probe_company", fake_probe)
+    ledger: dict = {}
+    refusals = discover_mod.Refusals()
+
+    matches = discover(
+        [], client=object(), use_web_search=False,
+        seed_names=["Early", "Late", "Found"], ledger=ledger, now=now, refusals=refusals,
+    )
+
+    assert [m.name for m in matches] == ["Found"]
+    assert refusals.sites == {"workable"}
+    assert refusals.unchecked == ["Late"]
+    assert ledger["early"]["outcome"] == "dropped"
+    assert ledger["late"]["outcome"] == "unchecked"
+    assert ledger["found"]["outcome"] == "matched"
+
+    # The next run probes the unchecked name again, though no source names it.
+    probed = []
+    monkeypatch.setattr(
+        discover_mod, "probe_company", lambda n, c, skip=None, refused=None: probed.append(n) or None
+    )
+    discover([], client=object(), use_web_search=False, ledger=ledger, now=now)
+    assert probed == ["Late"]
+    assert ledger["late"]["outcome"] == "dropped"
+    assert discovery_ledger.unchecked_names(ledger) == []
+
+
+def test_suggestions_name_what_a_refusal_left_unchecked(tmp_path):
+    from jobradar.discovery.notify_discovery import load_suggestions
+
+    refusals = discover_mod.Refusals(sites={"workable"}, unchecked=["Late Co", "Other Co"])
+    text = render_suggestions_yaml(
+        [CompanyMatch(name="Found", ats="lever", slug="found")], date(2026, 12, 1), refusals
+    )
+
+    assert text.startswith("# Auto-discovered on 2026-12-01.")
+    assert "# Not checked on workable" in text
+    assert "#   Late Co\n" in text and "#   Other Co\n" in text
+    assert render_suggestions_yaml([], date(2026, 12, 1)).count("Not checked") == 0
+    # The note is comments only: the file still reads as the suggestions.
+    path = tmp_path / "discovered_companies.yaml"
+    path.write_text(text, encoding="utf-8")
+    assert [c["name"] for c in load_suggestions(path)] == ["Found"]
