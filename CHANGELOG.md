@@ -4,6 +4,22 @@ What changed, newest first. Users run jobradar from a clone, so the practical
 way to get these is `git pull upstream master` (see docs/SETUP.md); the
 version numbers exist to give changes a name.
 
+## Unreleased
+
+- **A posting that asks for line management in so many words is held to
+  it.** The scorer double-checks each requirement the model reads as a
+  demand for managing people, and drops the ones whose wording doesn't
+  show it. That check had no entry for the term "line management" itself,
+  nor for "managing people", "managers of people", "accountability for
+  people" or "leading people". So "Experience in line management"
+  (Roche) was ignored instead of counting against a candidate without
+  direct reports. German wordings such as "Führung und Entwicklung von
+  Mitarbeitenden" and "Führung eines Teams von fünf …" were missed the same
+  way. Over every run on record, 27 more requirements now count, and none
+  that counted before is dropped. No posting that reached a report would
+  have scored differently: each was already below the floors or capped by
+  another requirement.
+
 ## 2.6.0 — Four employers off Workday; blocked boards dated, not emailed (2026-12-03)
 
 - **Roche, Novartis, Abbott and NVIDIA are read again.** Since mid-November
