@@ -52,6 +52,7 @@ import os
 import re
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable
+from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -66,7 +67,7 @@ from ..config import load_search_settings
 from ..llm import model_for, web_search_tool_type
 from ..markets import CH, MARKETS, Market
 from ..matching import load_profile
-from ..search.sources.backoff import polite_client
+from ..search.sources.backoff import is_bot_challenge, polite_client
 from ..search.sources.company_pages import parse_join_company, parse_join_jobs
 from ..search.sources.web_search import _extract_json
 
@@ -183,6 +184,23 @@ class CompanyMatch(BaseModel):
     verified_company_name: str | None = None  # only Greenhouse's API exposes this
 
 
+@dataclass
+class Refusals:
+    """What a run's refusing sites kept it from asking. `sites`: the ATSs that
+    refused a probe (429, or a Cloudflare bot check), never asked again in the
+    same run. `unchecked`: the names that got no match while one of those was
+    off limits, so no verdict could be recorded for them."""
+
+    sites: set[str] = field(default_factory=set)
+    unchecked: list[str] = field(default_factory=list)
+
+
+def _is_refusal(resp) -> bool:
+    """Whether a site said "stop" rather than "no such board". By the time a
+    429 reaches here, polite_client has already waited and retried it."""
+    return resp.status_code == 429 or is_bot_challenge(resp)
+
+
 def _skip_set(
     skip: tuple[str, str] | Iterable[tuple[str, str]] | None,
 ) -> frozenset[tuple[str, str]]:
@@ -200,6 +218,7 @@ def probe_company(
     company_name: str,
     client: httpx.Client,
     skip: tuple[str, str] | Iterable[tuple[str, str]] | None = None,
+    refused: set[str] | None = None,
 ) -> CompanyMatch | None:
     """Tries slug guesses against each ATS in turn; returns the first board that
     has at least one live ad.
@@ -218,16 +237,29 @@ def probe_company(
     company moved, and boards a human has flagged as wrong-company slug
     collisions (a live collision board has real ads, so nothing else here can
     stop it re-matching — see discovery_ledger.reject_board).
+
+    `refused` is the run's set of ATSs that have refused a probe: they are
+    not asked, and an ATS that refuses this one is added to it. Most probes
+    are misses, and a site that answers a run of 404s with a block on the
+    whole address (Workable does) only extends it if asked on. Without a set,
+    a refusal reads as a miss, as it always did.
     """
     skip_set = _skip_set(skip)
     for slug in _slug_candidates(company_name):
         for ats, url_template in _ATS_PROBE_URLS.items():
-            if (ats, slug) in skip_set:
+            if (ats, slug) in skip_set or (refused is not None and ats in refused):
                 continue
             url = url_template.format(slug=slug)
             try:
                 resp = client.get(url)
             except httpx.HTTPError:
+                continue
+            if refused is not None and _is_refusal(resp):
+                refused.add(ats)
+                logger.warning(
+                    "%s refused a probe (HTTP %s%s); not asking it again this run",
+                    ats, resp.status_code, ", a bot check" if is_bot_challenge(resp) else "",
+                )
                 continue
             if resp.status_code != 200:
                 continue
@@ -413,15 +445,24 @@ def discover(
     ttl_days: int = _DROP_TTL_DAYS,
     match_ttl_days: int = _MATCH_TTL_DAYS,
     market: Market = CH,
+    refusals: Refusals | None = None,
 ) -> list[CompanyMatch]:
     """catalog_names: the companies config/boards/ already has a board for.
     They count as known even when not selected: suggesting one would only
-    re-derive, from a slug guess, a board the shared list already confirms."""
+    re-derive, from a slug guess, a board the shared list already confirms.
+
+    refusals collects the sites that refused this run and the names left
+    without a verdict because of them (pass one to read them afterwards).
+    Those names are recorded "unchecked", not "dropped", and are probed again
+    on the next run."""
     now = now or datetime.now(timezone.utc)
+    refusals = refusals if refusals is not None else Refusals()
     already_configured = {c["name"].strip().lower() for c in existing_companies if c.get("name")}
     in_catalog = {n.strip().lower(): n for n in catalog_names}
 
     names: list[str] = list(seed_names or [])
+    if ledger:
+        names += discovery_ledger.unchecked_names(ledger)
     if use_web_search:
         # Exclude what we've already settled (configured + still-authoritative
         # ledger entries) so the search budget goes to genuinely new names.
@@ -467,11 +508,15 @@ def discover(
             # Skip any board a human has flagged as a wrong-company collision for
             # this name, so it can never be re-matched (see reject_board).
             skip = discovery_ledger.rejected_boards(ledger, name) if ledger is not None else set()
-            match = probe_company(name, http_client, skip=skip)
+            match = probe_company(name, http_client, skip=skip, refused=refusals.sites)
             if match:
                 matches.append(match)
                 if ledger is not None:
                     discovery_ledger.record(ledger, name, "matched", now, _PROBE_VERSION)
+            elif refusals.sites:
+                refusals.unchecked.append(name)
+                if ledger is not None:
+                    discovery_ledger.record(ledger, name, "unchecked", now, _PROBE_VERSION)
             else:
                 # Derived from the probe table rather than hand-listed: the
                 # hardcoded version had already drifted (it omitted join).
@@ -482,10 +527,31 @@ def discover(
                 )
                 if ledger is not None:
                     discovery_ledger.record(ledger, name, "dropped", now, _PROBE_VERSION)
+    if refusals.unchecked:
+        logger.warning(
+            "%d compan%s not checked on %s, which refused this run's requests; "
+            "probed again on the next run: %s",
+            len(refusals.unchecked), "y" if len(refusals.unchecked) == 1 else "ies",
+            " or ".join(sorted(refusals.sites)), ", ".join(refusals.unchecked),
+        )
     return matches
 
 
-def render_suggestions_yaml(matches: list[CompanyMatch], run_date: date) -> str:
+def _refusal_note(refusals: Refusals | None) -> list[str]:
+    if not refusals or not refusals.unchecked:
+        return []
+    sites = " or ".join(sorted(refusals.sites))
+    return [
+        f"# Not checked on {sites}, which refused this run's requests, so",
+        "# probed again on the next run:",
+        *(f"#   {name}" for name in refusals.unchecked),
+        "",
+    ]
+
+
+def render_suggestions_yaml(
+    matches: list[CompanyMatch], run_date: date, refusals: Refusals | None = None
+) -> str:
     lines = [
         f"# Auto-discovered on {run_date.isoformat()}.",
         "# These are SUGGESTIONS based on guessed ATS slugs, not confirmed matches —",
@@ -494,6 +560,7 @@ def render_suggestions_yaml(matches: list[CompanyMatch], run_date: date) -> str:
         "# Greenhouse and SmartRecruiters hits include the API's own company_name",
         "# for a quick sanity check; Lever and Ashby don't expose one.",
         "",
+        *_refusal_note(refusals),
     ]
     if not matches:
         lines.append("# No new companies found this run.")
@@ -518,6 +585,7 @@ def _reject_collisions(specs: list[str], now: datetime | None = None) -> None:
     from whatever remains (usually 'dropped')."""
     now = now or datetime.now(timezone.utc)
     ledger = discovery_ledger.load_ledger(_LEDGER_PATH)
+    refused: set[str] = set()
     with polite_client(_TIMEOUT) as http_client:
         for spec in specs:
             try:
@@ -527,8 +595,8 @@ def _reject_collisions(specs: list[str], now: datetime | None = None) -> None:
                 continue
             discovery_ledger.reject_board(ledger, name, ats.lower(), slug)
             skip = discovery_ledger.rejected_boards(ledger, name)
-            match = probe_company(name, http_client, skip=skip)
-            outcome = "matched" if match else "dropped"
+            match = probe_company(name, http_client, skip=skip, refused=refused)
+            outcome = "matched" if match else ("unchecked" if refused else "dropped")
             discovery_ledger.record(ledger, name, outcome, now, _PROBE_VERSION)
             moved = f" -> now {match.ats}/{match.slug}" if match else ""
             logger.info("Rejected %s board %s/%s; re-probe: %s%s", name, ats.lower(), slug, outcome, moved)
@@ -584,6 +652,7 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     ledger = discovery_ledger.load_ledger(_LEDGER_PATH)
+    refusals = Refusals()
     matches = discover(
         existing_companies,
         client,
@@ -593,11 +662,12 @@ def main(argv: list[str] | None = None) -> None:
         catalog_names=catalog_names,
         ledger=ledger,
         market=market,
+        refusals=refusals,
     )
     discovery_ledger.save_ledger(_LEDGER_PATH, ledger)
 
     output_path = _SUGGESTIONS_PATH
-    output_path.write_text(render_suggestions_yaml(matches, date.today()), encoding="utf-8")
+    output_path.write_text(render_suggestions_yaml(matches, date.today(), refusals), encoding="utf-8")
     logger.info(
         "Found %d candidate compan%s. Suggestions written to %s",
         len(matches),

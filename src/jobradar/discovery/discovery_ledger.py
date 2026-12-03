@@ -15,6 +15,10 @@ TTL. A "matched" one is far more stable, but it does expire too, on a much
 longer TTL: a company can leave an ATS or empty its board, and a match that
 never aged out had no way of ever being re-examined (26 companies sat "matched"
 against join.com boards carrying no ads at all).
+
+A third outcome, "unchecked", is not a verdict: the name was probed while an
+ATS was refusing this run's requests, so that ATS could not be asked. It is
+never authoritative, and discover() probes such names again on its next run.
 """
 
 from __future__ import annotations
@@ -50,7 +54,8 @@ def save_ledger(path: Path, ledger: Ledger) -> None:
 
 
 def record(ledger: Ledger, name: str, outcome: str, now: datetime, probe_version: str = "") -> None:
-    """Upsert a company's evaluation outcome ("matched" | "dropped").
+    """Upsert a company's evaluation outcome ("matched" | "dropped" |
+    "unchecked").
 
     `probe_version` records which set of ATS connectors the verdict was made
     under, so a "dropped" entry can be re-probed once that set grows (a company
@@ -98,6 +103,12 @@ def rejected_boards(ledger: Ledger, name: str) -> set[tuple[str, str]]:
     return {(ats, slug) for ats, slug in entry.get("rejected", [])}
 
 
+def unchecked_names(ledger: Ledger) -> list[str]:
+    """Display names of the companies a refusing ATS kept from a verdict, to
+    be probed again."""
+    return [entry.get("name", key) for key, entry in ledger.items() if entry.get("outcome") == "unchecked"]
+
+
 def evaluated_names(ledger: Ledger) -> list[str]:
     """Display names of every company ever evaluated."""
     return [entry.get("name", key) for key, entry in ledger.items()]
@@ -131,6 +142,8 @@ def _is_active(
     verdict of either kind — or a drop made under an older ATS set — is NOT
     active: it's due for a re-check.
     """
+    if entry.get("outcome") == "unchecked":
+        return False  # no verdict was reached: always due
     if entry.get("outcome") == "matched":
         # probe_version is deliberately not consulted here: adding a connector
         # doesn't invalidate a board we already found. Only age retires a match.

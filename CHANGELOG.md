@@ -4,6 +4,19 @@ What changed, newest first. Users run jobradar from a clone, so the practical
 way to get these is `git pull upstream master` (see docs/SETUP.md); the
 version numbers exist to give changes a name.
 
+## 2.5.0 — Discovery leaves a refusing site alone (2026-12-03)
+
+- **Discovery stops asking a job site that has refused it.** Most of
+  discovery's guesses at a company's board are misses, and after a run of
+  them Workable refuses every request from your address for a while.
+  Discovery used to keep asking it for every remaining name, waiting about
+  a minute on each of the first refusals. Now a site that refuses (too many
+  requests, or a bot check) is left alone for the rest of the run. The
+  names it couldn't be asked about are listed in
+  `data/discovered_companies.yaml` and probed again on the next run,
+  instead of being set aside as "no board found" for a month. The board
+  check's "possibly moved to" lookup follows the same rule.
+
 ## 2.4.0 — Seven European AI startups; Ashby hybrid roles aren't remote (2026-12-03)
 
 - **The shared list adds Mistral AI, ElevenLabs, Poolside AI, Black Forest
