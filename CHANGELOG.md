@@ -4,7 +4,7 @@ What changed, newest first. Users run jobradar from a clone, so the practical
 way to get these is `git pull upstream master` (see docs/SETUP.md); the
 version numbers exist to give changes a name.
 
-## Unreleased
+## 2.6.1 — Line management asked for in so many words counts (2026-12-03)
 
 - **A posting that asks for line management in so many words is held to
   it.** The scorer double-checks each requirement the model reads as a
