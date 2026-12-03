@@ -1,5 +1,5 @@
 # Employers whose one board serves every market: a global board the connector
-# scopes to the market's country (Google's feed, NVIDIA's Workday board), or
+# scopes to the market's country (Google's feed, Lonza's Workday board), or
 # one the location filter trims (Anthropic, Databricks, OpenAI). Every search
 # reads this file together with its market's own (ch.yaml for Switzerland).
 # README.md in this folder explains the entry format.
@@ -12,9 +12,13 @@
 #   AI & data products (4)
 #   Software, SaaS & telecom (3)
 #   Banking, insurance & finance data (2)
-#   Pharma & biotech (1)
+#   Pharma & biotech (3)
 #   Medtech & digital health (3)
 #   Consumer, marketplaces & travel (2)
+#
+# Boards with `ats: workday` are read on some runs, not all: since November
+# 2026 Workday's bot check refuses most runs at random. See "Workday boards
+# are read on some runs" in README.md.
 
 boards:
 
@@ -25,11 +29,15 @@ boards:
   - name: Google
     ats: google
     slug: "Google|YouTube|DeepMind"
-  # A global board (2000+ postings) scoped to the market's country
-  # server-side. In Switzerland: ~40, many of them remote within the country.
+  # jobs.nvidia.com is an Eightfold site (its robots.txt allows /api/pcsx)
+  # over the same postings as NVIDIA's Workday board, which Workday's
+  # Cloudflare bot check has refused most runs since 2026-11-16. Its search
+  # takes the market's country server-side. In Switzerland: 21 postings on
+  # 2026-12-03, as on Workday, nearly all "Remote - Switzerland", some with
+  # Zurich as the alternative.
   - name: NVIDIA
-    ats: workday
-    slug: nvidia:wd5:NVIDIAExternalCareerSite
+    ats: eightfold
+    slug: jobs.nvidia.com:nvidia.com
   # US-HQ; a global board, trimmed by the location gate. In Switzerland: a
   # Zurich office.
   - name: Anthropic
@@ -168,6 +176,23 @@ boards:
   - name: Lonza
     ats: workday
     slug: lonza:wd3:Lonza_Careers
+  # Basel-HQ pharma and diagnostics. careers.roche.com is a Phenom site over
+  # Roche's Workday board, which Workday's Cloudflare bot check has refused
+  # most runs since 2026-11-16; Phenom's own pages answer. Its search is
+  # filtered to the market's country server-side, and each job page carries
+  # the full ad. In Switzerland: ~140 postings on 2026-12-03, two thirds in
+  # Basel, the rest in Rotkreuz (diagnostics) and Kaiseraugst; UK: Welwyn.
+  - name: Roche
+    ats: phenom
+    slug: careers.roche.com:global/en
+  # Basel-HQ pharma. novartis.com runs its own job search over the postings
+  # of its Workday board (novartis:wd3:Novartis_Careers), which Workday's
+  # Cloudflare bot check has refused most runs since 2026-11-16. The search
+  # is filtered to the market's country server-side. In Switzerland: 38
+  # postings on 2026-12-03, nearly all in Basel, a few in Stein AG and Muttenz.
+  - name: Novartis
+    ats: novartis
+    slug: www.novartis.com
 
   # ── Medtech & digital health ───────────────────────────────────────────────
   # Spinal implants, HQ in Plan-les-Ouates GE. A BambooHR board (~10 postings)
@@ -184,14 +209,15 @@ boards:
     ats: workday
     slug: envista:wd1:envistacareers
   # US-HQ diagnostics, medical devices, nutrition and branded generics.
-  # jobs.abbott is a Phenom front-end; its apply links point at a global
-  # Workday board (2000+ postings) with a Location_Country facet, scoped to
-  # the market's country server-side. UK: 40-odd, Witney (diabetes care) and
-  # Maidenhead the largest. In Switzerland: about 12, most in Basel (the
-  # Established Pharmaceuticals Division), a few in Baar and Zurich.
+  # jobs.abbott is a Phenom site over Abbott's Workday board (abbott:wd5:
+  # abbottcareers), which Workday's Cloudflare bot check has refused most
+  # runs since 2026-11-16; Phenom's own pages answer, filtered to the
+  # market's country server-side. UK: 40-odd, Witney (diabetes care) and
+  # Maidenhead the largest. In Switzerland: 12 on 2026-12-03, most in Basel
+  # (the Established Pharmaceuticals Division), a few in Baar and Zurich.
   - name: Abbott
-    ats: workday
-    slug: abbott:wd5:abbottcareers
+    ats: phenom
+    slug: www.jobs.abbott:us/en
 
   # ── Consumer, marketplaces & travel ────────────────────────────────────────
   # Language travel and education, headquartered in Switzerland. jobs.ef.com

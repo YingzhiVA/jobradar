@@ -100,7 +100,7 @@ def test_build_message_counts_unread_boards_when_they_made_the_run_incomplete():
     assert "Incomplete run - 11 of 12 company boards could not be read." in body
     assert "company_pages" not in body
     assert "home connections" not in body
-    assert "a later run often does" in body
+    assert "lets some runs through at random" in body
 
 
 def test_build_message_handles_missing_fields():
@@ -169,9 +169,22 @@ def test_build_message_without_blocked_boards_says_nothing_of_them():
     assert "Cloudflare" not in body
 
 
-def test_should_send_on_a_quiet_day_with_blocked_boards():
-    assert should_send({"matches": [], "degraded": False, "blocked_boards": ["Roche"]}) is True
+def test_blocked_boards_alone_send_no_email():
+    # Workday's bot check blocks most boards on most runs, at random: an email
+    # for that alone would come every day. The report still names them.
+    assert should_send({"matches": [], "degraded": False, "blocked_boards": ["Roche"]}) is False
     assert should_send({"matches": [], "degraded": False, "blocked_boards": []}) is False
+
+
+def test_an_email_sent_anyway_names_blocked_boards_with_their_last_read():
+    summary = {
+        "headline": "1 okay match", "matches": [{"tier": "okay", "title": "PM", "company": "Co"}],
+        "blocked_boards": ["Julius Baer", "Logitech"],
+        "blocked_last_read": {"Julius Baer": "2026-12-03", "Logitech": None},
+    }
+    assert should_send(summary) is True
+    _subject, body = build_message(summary)
+    assert "Julius Baer (last read 2026-12-03), Logitech (not read yet)" in body
 
 
 def test_build_message_puts_run_health_before_the_matches():

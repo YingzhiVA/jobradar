@@ -122,9 +122,11 @@ secret again: make a new one. Optional, with their defaults: `EMAIL_TO` (`SMTP_U
 yourself), `SMTP_HOST` (`smtp.gmail.com`), `SMTP_PORT` (587), `EMAIL_FROM`
 (`SMTP_USER`).
 
-The email comes on days worth it: matches found, a source failed, a bot check
-blocked boards, or a run-health warning worth a look. A quiet day stays
-quiet. To get it anyway, for instance to check delivery with a real run:
+The email comes on days worth it: matches found, a source failed, or a
+run-health warning worth a look. A quiet day stays quiet, even when a bot check
+blocked some boards: Workday's check blocks most of them on most runs, so the
+email would come every day. The day's report names the blocked boards, each
+with the date of the last run that read it. To get it anyway, for instance to check delivery with a real run:
 
 ```bash
 uv run python -m jobradar.schedule run --force --force-email

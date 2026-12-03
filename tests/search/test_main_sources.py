@@ -234,3 +234,17 @@ def test_board_outcome_reads_blocked_unread_and_selected_boards_from_meta():
     ]
 
     assert board_outcome(results) == (["NVIDIA", "Roche"], ["NVIDIA", "Roche", "Acme"], 4)
+
+
+def test_told_as_blocked_names_the_blocked_boards_and_their_hosts():
+    from jobradar.search.main import told_as_blocked
+    from jobradar.search.sources.base import FetchResult
+
+    results = [
+        FetchResult("company_pages", [], ok=True, meta={
+            "bot_challenged": ["Logitech"],
+            "bot_challenged_hosts": ["logitech.wd5.myworkdayjobs.com"],
+        }),
+        FetchResult("eth_jobs", [], ok=True),
+    ]
+    assert told_as_blocked(results) == {"Logitech", "logitech.wd5.myworkdayjobs.com"}

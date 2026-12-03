@@ -34,6 +34,8 @@ from jobradar.search.sources.company_pages import (
     _workday_location_facets,
     parse_join_company,
     _fetch_oracle,
+    _fetch_phenom,
+    _fetch_novartis,
     _raise_if_challenged,
     LISTING_ROWS_ONLY,
 )
@@ -1360,6 +1362,7 @@ def test_company_pages_names_boards_behind_a_cloudflare_challenge(monkeypatch):
     assert "3 of 11 companies skipped: Roche, Novartis, Plain" in result.detail
     assert result.detail.endswith("; blocked by a Cloudflare bot challenge: Roche, Novartis")
     assert result.meta["bot_challenged"] == ["Roche", "Novartis"]
+    assert result.meta["bot_challenged_hosts"] == ["roche.wd3.myworkdayjobs.com", "novartis.wd3.myworkdayjobs.com"]
     assert result.meta["skipped"] == ["Roche", "Novartis", "Plain"]
 
 
@@ -2460,6 +2463,22 @@ def test_eightfold_skips_position_closed_since_search():
     assert [p.title for p in _fetch_eightfold("Acme", "jobs.acme.com:acme.com", client)] == ["Alive"]
 
 
+def test_eightfold_search_sends_the_market_country():
+    client = _EightfoldClient([_ef_position(1, "Role", "Zürich, ZH, CH")], {1: "x"})
+    _fetch_eightfold("Acme", "jobs.acme.com:acme.com", client)
+    searches = [p for url, p in client.calls if url == _EF_SEARCH_URL]
+    assert searches and all(p["location"] == "Switzerland" for p in searches)
+
+
+def test_eightfold_remote_local_is_remote():
+    # NVIDIA: "Remote - Switzerland", with a Zurich office as the alternative.
+    position = _ef_position(1, "Remote Role", "CH", "Zürich, ZH, CH", "GB", option="remote_local")
+    client = _EightfoldClient([position], {1: "x"})
+    (posting,) = _fetch_eightfold("Acme", "jobs.acme.com:acme.com", client)
+    assert posting.remote is True
+    assert posting.location == "Switzerland; Zürich, ZH, Switzerland; GB"
+
+
 def test_eightfold_remote_flag_from_work_location_option():
     remote = _ef_position(1, "Remote Role", "CH", option="remote")
     client = _EightfoldClient([remote], {1: "x"})
@@ -3122,3 +3141,272 @@ def test_oracle_rejects_a_malformed_slug():
     with pytest.raises(ValueError, match="host:site"):
         _fetch_oracle("ELCA", "tenant.fa.ocs.oraclecloud.com", _OracleClient([], {}))
 
+
+
+# --- Phenom ---
+
+
+_PH_BASE = "https://careers.acme.com/global/en"
+
+
+def _ph_job(job_id, title, *locations, country="Switzerland"):
+    return {
+        "jobId": job_id,
+        "title": title,
+        "country": country,
+        "multi_location": list(locations),
+        "cityStateCountry": locations[0] if locations else "",
+        "descriptionTeaser": f"Teaser for {title}",
+        "category": "Research",
+        "type": "Full time",
+        "postedDate": "2026-11-30T00:00:00.000+0000",
+    }
+
+
+def _ph_search_page(jobs, total):
+    ddo = {"siteConfig": {}, "eagerLoadRefineSearch": {"totalHits": total, "data": {"jobs": jobs}}}
+    return f"<html><script>phApp.ddo = {json.dumps(ddo)}; phApp.x = 1;</script></html>"
+
+
+def _ph_job_page(description):
+    ld = {"@context": "https://schema.org", "@type": "JobPosting", "title": "x", "description": description}
+    return f'<html><script type="application/ld+json">{json.dumps(ld)}</script></html>'
+
+
+class _PhenomClient:
+    """A Phenom site: search pages of ten by offset, and job pages by id."""
+
+    def __init__(self, jobs, pages, page_size=10):
+        self._jobs = jobs
+        self._pages = pages  # job id -> description HTML; absent = 404
+        self._page_size = page_size
+        self.calls: list[tuple[str, dict]] = []
+
+    def get(self, url, params=None):
+        self.calls.append((url, dict(params or {})))
+        if url == f"{_PH_BASE}/search-results":
+            start = params.get("from", 0)
+            page = self._jobs[start:start + self._page_size]
+            return _TextResp(_ph_search_page(page, len(self._jobs)))
+        job_id = url.rsplit("/", 1)[-1]
+        if job_id not in self._pages:
+            return _TextResp("gone", status=404)
+        return _TextResp(_ph_job_page(self._pages[job_id]))
+
+    def job_pages(self):
+        return [url.rsplit("/", 1)[-1] for url, _ in self.calls if "/job/" in url]
+
+
+class _TextResp:
+    def __init__(self, text, status=200):
+        self.text = text
+        self.status_code = status
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise httpx.HTTPStatusError("error", request=None, response=None)
+
+
+def test_phenom_reads_the_country_search_and_each_job_page():
+    basel = _ph_job("R1", "Scientist", "Basel, Basel-City, Switzerland")
+    multi = _ph_job("R2", "Engineer", "Rotkreuz, Zug, Switzerland", "Mannheim, Germany")
+    abroad = _ph_job("R3", "Planner", "Mannheim, Germany", country="Germany")
+    client = _PhenomClient([basel, multi, abroad], {"R1": "<p>Do &amp; lead</p>", "R2": "<p>Build</p>"})
+
+    postings = _fetch_phenom("Acme", "careers.acme.com:global/en", client)
+
+    assert [p.title for p in postings] == ["Scientist", "Engineer"]
+    p = postings[0]
+    assert (p.source, p.url) == ("phenom", f"{_PH_BASE}/job/R1")
+    assert p.description == "Do & lead"
+    assert p.location == "Basel, Basel-City, Switzerland"
+    assert postings[1].location == "Rotkreuz, Zug, Switzerland; Mannheim, Germany"
+    searches = [params for url, params in client.calls if url.endswith("/search-results")]
+    assert searches == [{"qcountry": "Switzerland"}]
+    # The German role never costs a job-page request.
+    assert client.job_pages() == ["R1", "R2"]
+
+
+def test_phenom_pages_by_offset_until_the_total():
+    jobs = [_ph_job(f"R{i}", f"Role {i}", "Basel, Basel-City, Switzerland") for i in range(23)]
+    client = _PhenomClient(jobs, {f"R{i}": "x" for i in range(23)})
+
+    postings = _fetch_phenom("Acme", "careers.acme.com:/global/en/", client)
+
+    assert len(postings) == 23
+    offsets = [params.get("from", 0) for url, params in client.calls if url.endswith("/search-results")]
+    assert offsets == [0, 10, 20]
+
+
+def test_phenom_skips_the_job_page_of_a_known_posting():
+    seen = _ph_job("R1", "Seen", "Basel, Basel-City, Switzerland")
+    new = _ph_job("R2", "New", "Basel, Basel-City, Switzerland")
+    client = _PhenomClient([seen, new], {"R2": "x"})
+    known = KnownPostings([f"{_PH_BASE}/job/R1"])
+
+    postings = _fetch_phenom("Acme", "careers.acme.com:global/en", client, known=known)
+
+    assert [p.title for p in postings] == ["Seen", "New"]
+    assert postings[0].raw == {LISTING_ONLY: True}
+    assert client.job_pages() == ["R2"]
+
+
+def test_phenom_skips_a_job_closed_since_the_search():
+    client = _PhenomClient(
+        [_ph_job("R1", "Alive", "Basel, Basel-City, Switzerland"), _ph_job("R2", "Closed", "Basel, Basel-City, Switzerland")],
+        {"R1": "x"},
+    )
+    assert [p.title for p in _fetch_phenom("Acme", "careers.acme.com:global/en", client)] == ["Alive"]
+
+
+def test_phenom_falls_back_to_the_teaser_without_a_job_posting():
+    class NoLd(_PhenomClient):
+        def get(self, url, params=None):
+            if "/job/" in url:
+                self.calls.append((url, {}))
+                return _TextResp("<html>no structured data</html>")
+            return super().get(url, params)
+
+    client = NoLd([_ph_job("R1", "Scientist", "Basel, Basel-City, Switzerland")], {})
+    (posting,) = _fetch_phenom("Acme", "careers.acme.com:global/en", client)
+    assert posting.description == "Teaser for Scientist"
+
+
+def test_phenom_rejects_a_slug_without_a_path():
+    with pytest.raises(ValueError):
+        _fetch_phenom("Acme", "careers.acme.com", _PhenomClient([], {}))
+
+
+def test_phenom_pages_only_as_far_as_the_first_total():
+    # Roche's search drops its country filter on some requests and then
+    # counts the whole site (1,166); the read must stop at the Swiss total.
+    class Widening(_PhenomClient):
+        def get(self, url, params=None):
+            resp = super().get(url, params)
+            if url.endswith("/search-results") and params.get("from"):
+                resp.text = resp.text.replace('"totalHits": 15', '"totalHits": 1166')
+            return resp
+
+    jobs = [_ph_job(f"R{i}", f"Role {i}", "Basel, Basel-City, Switzerland") for i in range(15)]
+    client = Widening(jobs, {f"R{i}": "x" for i in range(15)})
+
+    postings = _fetch_phenom("Acme", "careers.acme.com:global/en", client)
+
+    assert len(postings) == 15
+    assert len([u for u, _ in client.calls if u.endswith("/search-results")]) == 2
+
+
+# --- Novartis ---
+
+
+_NV_BASE = "https://www.novartis.com"
+
+
+def _nv_row(req, title, country="Switzerland", site="Basel (City)"):
+    return (
+        '<tr class="odd" tabindex="0">'
+        f'<td class="views-field views-field-field-job-title"><a href="/careers/career-search/job/details/{req}">{title}</a>'
+        " Regular, Full time\n</td>"
+        '<td class="views-field views-field-field-job-business-unit">Research</td>'
+        f'<td class="views-field views-field-field-job-country">{country} <span class="alternative-locations"></span></td>'
+        f'<td class="views-field views-field-field-job-work-location">{site}</td>'
+        '<td class="views-field views-field-field-job-posted-date">Dec 02, 2026</td></tr>'
+    )
+
+
+def _nv_job_page(summary, role):
+    return (
+        '<div class="job_description"><h3 class="field_job_description_summary " > Summary </h3>'
+        f'<div class="clearfix text-formatted field field--type-text-with-summary">{summary}</div></div>'
+        '<div class="job_description"><h3 class="field_job_description " > About the Role </h3>'
+        f'<div class="clearfix text-formatted field field--type-text-with-summary">{role}</div></div>'
+    )
+
+
+class _NovartisClient:
+    """novartis.com: search pages of ten rows by page number, and job pages."""
+
+    def __init__(self, rows, pages, page_size=10):
+        self._rows = rows  # (req, title, country, site)
+        self._pages = pages  # req -> (summary, role); absent = 404
+        self._page_size = page_size
+        self.calls: list[tuple[str, dict]] = []
+
+    def get(self, url, params=None):
+        self.calls.append((url, dict(params or {})))
+        if url == f"{_NV_BASE}/careers/career-search":
+            start = params.get("page", 0) * self._page_size
+            body = "".join(_nv_row(*r) for r in self._rows[start:start + self._page_size])
+            return _TextResp(f"<div>Showing {len(self._rows)} results</div><table>{body}</table>")
+        req = url.rsplit("/", 1)[-1]
+        if req not in self._pages:
+            return _TextResp("gone", status=404)
+        return _TextResp(_nv_job_page(*self._pages[req]))
+
+    def job_pages(self):
+        return [url.rsplit("/", 1)[-1] for url, _ in self.calls if "/job/details/" in url]
+
+
+def test_novartis_reads_the_country_search_and_each_job_page():
+    rows = [
+        ("req-1-scientist", "Scientist", "Switzerland", "Basel (City)"),
+        ("req-2-planner", "Planner &amp; Lead", "Switzerland", "Stein Aargau"),
+    ]
+    client = _NovartisClient(rows, {"req-1-scientist": ("Join us!", "<ul><li>Lead</li></ul>"), "req-2-planner": ("x", "y")})
+
+    postings = _fetch_novartis("Novartis", "www.novartis.com", client)
+
+    assert [p.title for p in postings] == ["Scientist", "Planner & Lead"]
+    p = postings[0]
+    assert (p.source, p.url) == ("novartis", f"{_NV_BASE}/careers/career-search/job/details/req-1-scientist")
+    assert p.location == "Basel (City), Switzerland"
+    assert p.description == "Summary\nJoin us!\n\nAbout the Role\nLead"
+    assert p.raw == {"terms": "Regular, Full time", "function": "Research"}
+    assert client.calls[0] == (
+        f"{_NV_BASE}/careers/career-search",
+        {"country[]": "LOC_CH", "order": "Job Title", "sort": "asc"},
+    )
+
+
+def test_novartis_pages_until_the_total():
+    rows = [(f"req-{i}-role", f"Role {i}", "Switzerland", "Basel (City)") for i in range(23)]
+    client = _NovartisClient(rows, {f"req-{i}-role": ("s", "r") for i in range(23)})
+
+    postings = _fetch_novartis("Novartis", "www.novartis.com", client)
+
+    assert len(postings) == 23
+    pages = [params.get("page", 0) for url, params in client.calls if url.endswith("/career-search")]
+    assert pages == [0, 1, 2]
+
+
+def test_novartis_skips_known_postings_closed_ones_and_other_countries():
+    rows = [
+        ("req-1-seen", "Seen", "Switzerland", "Basel (City)"),
+        ("req-2-closed", "Closed", "Switzerland", "Basel (City)"),
+        ("req-3-abroad", "Abroad", "Ireland", "Dublin"),
+        ("req-4-new", "New", "Switzerland", "Basel (City)"),
+    ]
+    client = _NovartisClient(rows, {"req-4-new": ("s", "r")})
+    known = KnownPostings([f"{_NV_BASE}/careers/career-search/job/details/req-1-seen"])
+
+    postings = _fetch_novartis("Novartis", "www.novartis.com", client, known=known)
+
+    assert [p.title for p in postings] == ["Seen", "New"]
+    assert postings[0].raw == {LISTING_ONLY: True}
+    assert client.job_pages() == ["req-2-closed", "req-4-new"]
+
+
+def test_novartis_rejects_a_slug_that_is_not_a_host():
+    with pytest.raises(ValueError):
+        _fetch_novartis("Novartis", "www.novartis.com/careers", _NovartisClient([], {}))
+
+
+def test_novartis_reads_a_row_repeated_across_pages_once():
+    rows = [(f"req-{i}-role", f"Role {i}", "Switzerland", "Basel (City)") for i in range(10)]
+    rows += [rows[9]] + [(f"req-{i}-role", f"Role {i}", "Switzerland", "Basel (City)") for i in range(10, 12)]
+    client = _NovartisClient(rows, {f"req-{i}-role": ("s", "r") for i in range(12)})
+
+    postings = _fetch_novartis("Novartis", "www.novartis.com", client)
+
+    assert len(postings) == 12
+    assert client.job_pages().count("req-9-role") == 1

@@ -144,7 +144,7 @@ def test_markdown_explains_blocked_boards():
     # Not "it depends on where the run comes from": on 2026-12-02 the check
     # refused a home connection, and a later run had got through before.
     assert "home connections" not in md
-    assert "a later run often does" in md
+    assert "lets some runs through at random" in md
     assert "Analytics Engineer" in md
 
 
@@ -161,7 +161,7 @@ def test_markdown_says_a_run_is_incomplete_in_boards_when_boards_degraded_it():
     )
     assert "This run was **incomplete**: 3 of 4 company boards could not be read." in md
     assert "refused this run's requests to NVIDIA, Roche, Novartis." in md
-    assert "a later run often does" in md
+    assert "lets some runs through at random" in md
     assert "company_pages" not in md and "nothing usable" not in md
     assert "could not be searched" not in md  # said once, in the incomplete note
 
@@ -197,7 +197,7 @@ def test_markdown_keeps_the_blocked_note_when_another_source_degraded_the_run():
     )
     assert "This run was **incomplete**: the web search failed." in md
     assert "1 board could not be searched: Roche." in md
-    assert md.count("a later run often does") == 1
+    assert md.count("lets some runs through at random") == 1
 
 
 def test_summary_headline_counts_unread_boards_when_they_degraded_the_run():
@@ -217,3 +217,26 @@ def test_markdown_without_blocked_boards_says_nothing_of_them():
 def test_markdown_degraded_without_named_sources_still_says_why():
     md = render_markdown([], RUN_DATE, degraded=True)
     assert "This run was **incomplete**: a source failed." in md
+
+
+def test_markdown_gives_each_blocked_board_its_last_read():
+    md = render_markdown(
+        [], RUN_DATE, blocked_boards=["Julius Baer", "Logitech"],
+        last_read={"Julius Baer": "2026-12-01", "Logitech": None},
+    )
+    assert "2 boards could not be searched: Julius Baer (last read 2026-12-01), Logitech (not read yet)." in md
+
+
+def test_incomplete_note_gives_each_blocked_board_its_last_read():
+    md = render_markdown(
+        [], RUN_DATE, degraded=True, failed_sources=["company_pages"],
+        blocked_boards=["Roche"], unread_boards=["Roche"], boards_total=2,
+        last_read={"Roche": "2026-11-30"},
+    )
+    assert "refused this run's requests to Roche (last read 2026-11-30)." in md
+
+
+def test_summary_carries_the_last_reads_for_the_email():
+    summary = render_summary([], RUN_DATE, blocked_boards=["Roche"], last_read={"Roche": "2026-11-30"})
+    assert summary["blocked_last_read"] == {"Roche": "2026-11-30"}
+    assert render_summary([], RUN_DATE)["blocked_last_read"] is None

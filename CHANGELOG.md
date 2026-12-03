@@ -4,6 +4,41 @@ What changed, newest first. Users run jobradar from a clone, so the practical
 way to get these is `git pull upstream master` (see docs/SETUP.md); the
 version numbers exist to give changes a name.
 
+## 2.6.0 — Four employers off Workday; blocked boards dated, not emailed (2026-12-03)
+
+- **Roche, Novartis, Abbott and NVIDIA are read again.** Since mid-November
+  Workday's job sites have answered most runs with a bot check that only a
+  browser can pass, from home connections too, so these four boards came
+  back empty. Each also has a careers site of its own over the same
+  postings, and those answer: Roche and Abbott through their Phenom sites
+  (careers.roche.com, jobs.abbott), Novartis through novartis.com's job
+  search, NVIDIA through its Eightfold site. Nothing to edit: they are
+  selected by name, as before. Your next run counts their postings as new
+  once, since their links change, and scores the ones in your cantons.
+  Roche and Novartis move from the Swiss list to the shared one, as the
+  market's country now scopes them.
+- **Workday boards stay in the catalogue, with a note on why they're often
+  missing.** Since November, Workday's bot check refuses most runs and lets
+  some through at random, so a daily run still reads each Workday board
+  now and then, sometimes a week apart. `config/boards/README.md` explains
+  this, and both catalogue files point to it.
+- **Each blocked board shows the last time it was read.** The report, and
+  the email when one is sent, now give a date after each board the bot check
+  blocked, e.g. "Julius Baer (last read 2026-12-03)". The date comes from
+  `reports/runs.jsonl`. Boards that are a few days behind stand apart from
+  ones that haven't been read in weeks.
+- **Blocked boards alone no longer send the email.** With most Workday boards
+  blocked on most runs, the email came nearly every day. It still comes for
+  matches, an incomplete run, or a new problem. Bot-check refusals no longer
+  count as a new problem, including a board that has been blocked three runs
+  in a row.
+- **A blocked Workday run prints one block of headers, not one per board.**
+  When Workday's bot check refuses the run, the first refused board is still
+  logged with the full response, as evidence of what answered. Every Workday
+  board after it now gets one line ("a bot challenge again; not retried")
+  instead of the same screenful of headers. Each skipped board is still
+  named in the report.
+
 ## 2.5.0 — Discovery leaves a refusing site alone (2026-12-03)
 
 - **Discovery stops asking a job site that has refused it.** Most of

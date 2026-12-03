@@ -7,6 +7,7 @@ from jobradar.search.observability import (
     append_run_record,
     build_run_record,
     dump_scoring_corpus,
+    last_reads,
 )
 from pathlib import Path
 from jobradar.search.filters import STAGE_HARD_FILTERS, STAGE_LOCATION_PREFILTER, FilterResult
@@ -187,3 +188,41 @@ def test_corpus_dump_appends_rather_than_truncating(tmp_path):
 def test_corpus_dump_creates_the_directory(tmp_path):
     path = dump_scoring_corpus([_scored("a", skill=70, interest=50)], tmp_path / "nested" / "dir", date(2026, 9, 22))
     assert path.exists()
+
+
+def _boards_record(run_date, counts, detail="", **meta):
+    return json.dumps({
+        "date": run_date,
+        "sources": [{"name": "company_pages", "detail": detail, "meta": {"company_counts": counts, **meta}}],
+    })
+
+
+def test_last_reads_finds_the_last_run_that_read_each_board(tmp_path):
+    runs = tmp_path / "runs.jsonl"
+    runs.write_text("\n".join([
+        _boards_record("2026-11-20", {"Julius Baer": 65, "Lonza": 0, "Vontobel": 0},
+                       detail="1 of 3 companies skipped: Vontobel"),
+        # Before the skipped boards were in the meta: the detail line names them.
+        _boards_record("2026-11-30", {"Julius Baer": 0, "Lombard Odier": 65, "Vontobel": 0},
+                       detail="2 of 3 companies skipped: Julius Baer, Vontobel; blocked by a "
+                       "Cloudflare bot challenge: Julius Baer, Vontobel",
+                       bot_challenged=["Julius Baer", "Vontobel"]),
+        "not json",
+        _boards_record("2026-12-03", {"Julius Baer": 63, "Lombard Odier": 0, "Red Hat": 0},
+                       bot_challenged=["Lombard Odier"], skipped=["Lombard Odier"]),
+        _boards_record("2026-12-03", {"Logitech": 0}, bot_challenged=["Logitech"], skipped=["Logitech"]),
+    ]) + "\n", encoding="utf-8")
+
+    assert last_reads(runs, ["Julius Baer", "Lombard Odier", "Red Hat", "Lonza", "Vontobel", "Logitech"]) == {
+        "Julius Baer": "2026-12-03",
+        "Lombard Odier": "2026-11-30",
+        "Red Hat": "2026-12-03",  # read, with nothing in the market
+        "Lonza": "2026-11-20",  # likewise
+        "Vontobel": None,
+        "Logitech": None,
+    }
+
+
+def test_last_reads_without_a_run_log(tmp_path):
+    assert last_reads(tmp_path / "runs.jsonl", ["Roche"]) == {"Roche": None}
+    assert last_reads(tmp_path / "runs.jsonl", []) == {}

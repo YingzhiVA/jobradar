@@ -68,11 +68,25 @@ COMPANY_PAGES = "company_pages"
 # What a bot check means for the reader. Not "it depends on where the run
 # comes from": on 2026-12-02 Workday's check refused a home connection, let
 # other Workday hosts through in the same run, and had let the same place
-# through the day before.
+# through the day before. From 2026-11-26 to 2026-12-03 Julius Baer's board
+# got through on 3 runs of 9, with no pattern to which.
 BOT_CHECK_ADVICE = (
-    "A retry within the run doesn't get past the check, but a later run often "
-    "does, and picks up the postings missed here."
+    "A retry within the run doesn't get past the check, but the check lets "
+    "some runs through at random, and a run that gets through picks up the "
+    "postings missed here."
 )
+
+
+def boards_with_last_read(boards: list[str], last_read: dict[str, str | None] | None) -> str:
+    """The boards a bot check blocked, each with the date of the last run
+    that read it (observability.last_reads), comma-separated; just the
+    names when there are no dates (a practice run, older callers)."""
+    if last_read is None:
+        return ", ".join(boards)
+    return ", ".join(
+        f"{board} (last read {last_read[board]})" if last_read.get(board) else f"{board} (not read yet)"
+        for board in boards
+    )
 
 
 def _joined(items: list[str]) -> str:
@@ -113,6 +127,7 @@ def _degraded_note(
     unread_boards: list[str],
     boards_total: int,
     blocked_boards: list[str],
+    last_read: dict[str, str | None] | None = None,
 ) -> str:
     """The report's warning for an incomplete run. When the company boards
     are the cause it names the unread boards and, if a bot check refused
@@ -127,7 +142,7 @@ def _degraded_note(
         if blocked:
             note += (
                 " Cloudflare's bot check, in front of their job sites, refused this "
-                "run's requests to " + ", ".join(blocked) + "."
+                "run's requests to " + boards_with_last_read(blocked, last_read) + "."
             )
         if others:
             note += (" The others" if blocked else " They") + " failed: " + ", ".join(others) + "."
@@ -139,7 +154,7 @@ def _degraded_note(
     return note
 
 
-def blocked_note(blocked_boards: list[str]) -> str:
+def blocked_note(blocked_boards: list[str], last_read: dict[str, str | None] | None = None) -> str:
     """Why some boards found nothing: Cloudflare's bot protection refused the
     run (see sources/backoff.is_bot_challenge). On a run that isn't degraded:
     a handful of blocked boards doesn't make it incomplete, and when they do,
@@ -147,7 +162,7 @@ def blocked_note(blocked_boards: list[str]) -> str:
     count = len(blocked_boards)
     return (
         f"⚠️ {count} board{'s' if count != 1 else ''} could not be searched: "
-        + ", ".join(blocked_boards)
+        + boards_with_last_read(blocked_boards, last_read)
         + ". Cloudflare's bot check, in front of these job sites, refused this "
         "run's requests, so their postings are missing from it. " + BOT_CHECK_ADVICE
     )
@@ -203,12 +218,14 @@ def render_markdown(
     blocked_boards: list[str] | None = None,
     unread_boards: list[str] | None = None,
     boards_total: int = 0,
+    last_read: dict[str, str | None] | None = None,
     health: list[Flag] | None = None,
 ) -> str:
     lines = [f"# Job matches — {run_date.isoformat()}", ""]
     lines += _render_run(
         finals, degraded=degraded, failed_sources=failed_sources, floors=floors,
         blocked_boards=blocked_boards, unread_boards=unread_boards, boards_total=boards_total,
+        last_read=last_read,
     )
     lines += render_health(health or [])
     return "\n".join(lines)
@@ -235,6 +252,7 @@ def render_later_run(
     blocked_boards: list[str] | None = None,
     unread_boards: list[str] | None = None,
     boards_total: int = 0,
+    last_read: dict[str, str | None] | None = None,
     health: list[Flag] | None = None,
 ) -> str:
     """A further run on a day that already has a report, as a section to add
@@ -244,6 +262,7 @@ def render_later_run(
     lines += _render_run(
         finals, degraded=degraded, failed_sources=failed_sources,
         blocked_boards=blocked_boards, unread_boards=unread_boards, boards_total=boards_total,
+        last_read=last_read,
         empty="No new matches in this run.",
     )
     lines += render_health(health or [])
@@ -259,6 +278,7 @@ def _render_run(
     blocked_boards: list[str] | None = None,
     unread_boards: list[str] | None = None,
     boards_total: int = 0,
+    last_read: dict[str, str | None] | None = None,
     empty: str = (
         "No matches today. This is a valid, expected outcome — not every "
         "day has a posting worth surfacing."
@@ -268,11 +288,13 @@ def _render_run(
     blocked_boards = blocked_boards or []
     unread_boards = unread_boards or []
     if degraded:
-        lines.append(_degraded_note(failed_sources or [], unread_boards, boards_total, blocked_boards))
+        lines.append(
+            _degraded_note(failed_sources or [], unread_boards, boards_total, blocked_boards, last_read)
+        )
         lines.append("")
     told = degraded and COMPANY_PAGES in (failed_sources or []) and unread_boards
     if blocked_boards and not told:
-        lines.append(blocked_note(blocked_boards))
+        lines.append(blocked_note(blocked_boards, last_read))
         lines.append("")
 
     best = [f for f in finals if f.tier == "best"]
@@ -324,6 +346,7 @@ def render_summary(
     blocked_boards: list[str] | None = None,
     unread_boards: list[str] | None = None,
     boards_total: int = 0,
+    last_read: dict[str, str | None] | None = None,
     health: list[Flag] | None = None,
 ) -> dict:
     failed_sources = failed_sources or []
@@ -364,6 +387,8 @@ def render_summary(
         "degraded": degraded,
         "failed_sources": failed_sources,
         "blocked_boards": blocked_boards,
+        # The date each blocked board was last read, for the email's note.
+        "blocked_last_read": last_read,
         # For the email's note on an incomplete run (notify._health_section).
         "unread_boards": unread_boards,
         "boards_total": boards_total,
@@ -405,6 +430,7 @@ def write_report(
     blocked_boards: list[str] | None = None,
     unread_boards: list[str] | None = None,
     boards_total: int = 0,
+    last_read: dict[str, str | None] | None = None,
     health: list[Flag] | None = None,
 ) -> tuple[Path, Path | None]:
     """Write the day's report and latest.json.
@@ -443,6 +469,7 @@ def write_report(
                     blocked_boards=blocked_boards,
                     unread_boards=unread_boards,
                     boards_total=boards_total,
+                    last_read=last_read,
                     health=health,
                 )
             )
@@ -456,6 +483,7 @@ def write_report(
                 blocked_boards=blocked_boards,
                 unread_boards=unread_boards,
                 boards_total=boards_total,
+                last_read=last_read,
                 health=health,
             ),
             encoding="utf-8",
@@ -467,7 +495,7 @@ def write_report(
             render_summary(
                 finals, run_date, degraded=degraded, failed_sources=failed_sources,
                 blocked_boards=blocked_boards, unread_boards=unread_boards,
-                boards_total=boards_total, health=health,
+                boards_total=boards_total, last_read=last_read, health=health,
             ),
             indent=2,
         ),

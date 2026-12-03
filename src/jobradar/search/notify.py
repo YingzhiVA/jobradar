@@ -7,9 +7,12 @@ emails it. SMTP settings come from environment variables, read from .env
 Run on its own, it degrades gracefully: if there's nothing to send, SMTP
 isn't configured or sending fails, it logs and exits 0. The scheduled job (schedule/job.py) calls `notify` instead,
 which raises when sending fails, so the job can count it as a failed step. By default it only
-emails on a signal day (matches found, a degraded run, blocked boards, or a
-run-health warning worth an interruption); quiet "no matches"
-days stay silent to avoid notification fatigue. Set JOBRADAR_NOTIFY_ALWAYS=1 to
+emails on a signal day (matches found, a degraded run, or a run-health
+warning worth an interruption); quiet "no matches" days stay silent to avoid
+notification fatigue. Boards a bot check blocked don't make a day a signal
+day on their own: Workday's check blocks most of them on most runs, at
+random, so the email would come every day. The report names them, and the
+email does when it is sent. Set JOBRADAR_NOTIFY_ALWAYS=1 to
 email on every run.
 
 Required env: SMTP_USER, SMTP_PASS.
@@ -33,7 +36,7 @@ from pathlib import Path
 import markdown
 from dotenv import load_dotenv
 
-from .report import BOT_CHECK_ADVICE, incomplete_reasons
+from .report import BOT_CHECK_ADVICE, boards_with_last_read, incomplete_reasons
 from .run_health import readable, subjects_beyond
 
 logger = logging.getLogger(__name__)
@@ -46,12 +49,11 @@ ROOT = Path(__file__).resolve().parents[3]
 def should_send(summary: dict, *, always: bool = False) -> bool:
     if always or os.environ.get("JOBRADAR_NOTIFY_ALWAYS") == "1":
         return True
-    # Signal days only: something matched, the run was degraded, or a bot check
-    # blocked boards (their postings are missing, and nothing else says so).
+    # Signal days only: something matched, the run was degraded, or a warning
+    # is worth an interruption. Not blocked boards alone: see the docstring.
     return (
         bool(summary.get("matches"))
         or bool(summary.get("degraded"))
-        or bool(summary.get("blocked_boards"))
         or bool(_health_to_email(summary))
     )
 
@@ -118,7 +120,8 @@ def _health_section(summary: dict) -> list[str]:
     if blocked:
         lines.append(
             f"Not searched - {len(blocked)} board(s) refused this run at Cloudflare's bot check: "
-            f"{', '.join(blocked)}. Their postings are missing. {BOT_CHECK_ADVICE}"
+            f"{boards_with_last_read(blocked, summary.get('blocked_last_read'))}. "
+            f"Their postings are missing. {BOT_CHECK_ADVICE}"
         )
         lines.append("")
     health = _health_to_email(summary)
@@ -224,7 +227,7 @@ def notify(root: Path = ROOT, *, always: bool = False) -> str:
     summary = json.loads(summary_path.read_text(encoding="utf-8"))
 
     if not should_send(summary, always=always):
-        logger.info("Quiet day (no matches, not degraded, no boards blocked, no health warnings) - skipping email")
+        logger.info("Quiet day (no matches, not degraded, no health warnings to email) - skipping email")
         return QUIET
 
     subject, body = build_message(summary)

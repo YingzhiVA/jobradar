@@ -41,7 +41,7 @@ name: how the company appears in reports
 ats:  greenhouse | lever | ashby | smartrecruiters | personio | recruitee |
       workable | teamtailor | workday | join | bamboohr | avature |
       successfactors | icims | brassring | prospective | google | onlyfy |
-      breezy | eightfold | oracle
+      breezy | eightfold | oracle | phenom | novartis
 slug: the board token used in that ATS's public job-board URL, e.g.
   greenhouse: https://boards-api.greenhouse.io/v1/boards/<slug>/jobs
   lever:      https://api.lever.co/v0/postings/<slug>
@@ -70,6 +70,19 @@ with a custom portal (Roche and Johnson & Johnson use Phenom) usually still
 has the Workday board open underneath: read the tenant off the "Apply" link
 in a job page's HTML. Companies with no Workday board at all are reached by
 web_search, unless another connector covers them.
+
+**Workday boards are read on some runs, not all.** Since November 2026
+Workday has put Cloudflare's bot check in front of every `*.myworkdayjobs.com`
+board. It refuses most runs and lets some through, at random: between 26
+November and 3 December, Julius Baer's board got through on 3 runs of 9, and
+in one run Lombard Odier was refused right after Julius Baer got through.
+Takeda's (wd502) has got through nearly every time. jobradar doesn't try to
+get past the check: a refused board costs one request and is left for the
+next run. A daily run therefore still picks up a Workday board's postings,
+but days late: on 3 December, Snyk and Vontobel had last been read a week
+earlier. The report names each refused board with
+the date of the last run that read it. When an employer's own careers site
+lists its jobs, a connector for that site is the better entry.
 
 avature and successfactors are hand-configured like Workday (their slugs
 aren't guessable single tokens). Where a connector filters to "the market's
@@ -126,6 +139,16 @@ eightfold:      slug is "host:domain": the careers site's host and the
                 (the browser's network tab shows it). The connector keeps
                 the market's postings in code and makes one detail request
                 per new one for its description.
+phenom:         slug is "host:path": the careers site's host and the path
+                its pages live under, as in its URLs, e.g.
+                "careers.roche.com:global/en" for careers.roche.com/global/
+                en/search-results. Phenom fronts big employers' careers
+                sites (its scripts load from phenompeople.com). The
+                connector searches for the market's country and reads each
+                new posting's page for its description.
+novartis:       slug is "www.novartis.com". A connector for one employer:
+                novartis.com's own job search, filtered to the market's
+                country, with each new posting's page read for its ad.
 oracle:         slug is "host:site", read off the Oracle Recruiting Cloud
                 careers URL: https://iaaras.fa.ocs.oraclecloud.com/hcmUI/
                 CandidateExperience/en/sites/CX_1/jobs gives
