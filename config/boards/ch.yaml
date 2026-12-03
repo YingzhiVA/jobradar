@@ -14,7 +14,7 @@
 #   Consulting & IT services (7)
 #   Banking, insurance & finance data (10) — Schroders and Partners Group
 #     are in global.yaml
-#   Pharma & biotech (4) — Lonza is in global.yaml
+#   Pharma & biotech (2) — Lonza, Roche and Novartis are in global.yaml
 #   Medtech & digital health (8) — SpineArt, Envista (Nobel Biocare) and
 #     Abbott are in global.yaml
 #   Robotics, drones & aerospace (13)
@@ -22,6 +22,10 @@
 #   Property & climate (6)
 #   Consumer, marketplaces & travel (3) — EF Education First and Logitech
 #     are in global.yaml
+#
+# Boards with `ats: workday` are read on some runs, not all: since November
+# 2026 Workday's bot check refuses most runs at random. See "Workday boards
+# are read on some runs" in README.md.
 
 boards:
 
@@ -231,21 +235,6 @@ boards:
     slug: repriskag
 
   # ── Pharma & biotech ───────────────────────────────────────────────────────
-  # Roche. Same Phenom-over-Workday setup as J&J: careers.roche.com is the
-  # front-end, the board underneath is open. The 4th slug segment is REQUIRED
-  # here, not an optimisation: this board's `locations` facet mixes cities,
-  # regions and countries as bare descriptors, so the Swiss auto-filter finds
-  # nothing to read and the board would otherwise be skipped as unscopable.
-  # Basel, Kaiseraugst and Rotkreuz are Roche's Swiss descriptors on this
-  # board; drop one to narrow (Rotkreuz alone is roughly Roche Diagnostics —
-  # there is no division facet, so location is the only way to reach it).
-  - name: Roche
-    ats: workday
-    slug: roche:wd3:roche-ext:Basel|Kaiseraugst|Rotkreuz
-  # Multinational, mostly Basel (locationCountry facet → Switzerland).
-  - name: Novartis
-    ats: workday
-    slug: novartis:wd3:Novartis_Careers
   # Johnson & Johnson. The public careers site (careers.jnj.com) is a Phenom
   # front-end behind Cloudflare — every API path under it 403s — but its apply
   # links point at the underlying Workday board, which is open. This board has

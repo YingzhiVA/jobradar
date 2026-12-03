@@ -33,6 +33,7 @@ Example queries::
 from __future__ import annotations
 
 import json
+import re
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -279,3 +280,48 @@ def append_run_record(record: dict, reports_dir: Path) -> Path:
     with path.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(record, ensure_ascii=False) + "\n")
     return path
+
+
+# The skipped boards in the company boards' detail line (CompanyPagesSource),
+# before a bot check's note: "2 of 65 companies skipped: a, b; blocked by ...".
+_SKIPPED_RE = re.compile(r"companies skipped: (.*?)(?:; blocked by |$)")
+
+
+def last_reads(runs_path: Path, boards: list[str]) -> dict[str, str | None]:
+    """The date of the last run that read each of `boards`, from runs.jsonl,
+    None for a board no run on record read. The report
+    puts it after each board a bot check blocked, so a board a few days
+    behind can be told from one that hasn't been read for weeks.
+
+    A board counts as read when the company boards' record lists it and
+    doesn't list it as skipped. Records from before the skipped boards were
+    in its meta (2026-12-03) name them in the source's detail line instead,
+    "3 of 65 companies skipped: a, b, c", as every record has since July."""
+    found: dict[str, str | None] = {board: None for board in boards}
+    wanted = set(boards)
+    if not wanted or not runs_path.exists():
+        return found
+    lines = runs_path.read_text(encoding="utf-8").splitlines()
+    for line in reversed(lines):
+        if not wanted:
+            break
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(record, dict):
+            continue
+        for source in record.get("sources") or []:
+            # The company boards' source (sources/company_pages.CompanyPagesSource).
+            if not isinstance(source, dict) or source.get("name") != "company_pages":
+                continue
+            meta = source.get("meta") or {}
+            counts = meta.get("company_counts") or {}
+            skipped = meta.get("skipped")
+            if not isinstance(skipped, list):
+                match = _SKIPPED_RE.search(source.get("detail") or "")
+                skipped = match.group(1).split(", ") if match else []
+            for board in [b for b in wanted if b in counts and b not in skipped]:
+                found[board] = record.get("date")
+                wanted.discard(board)
+    return found

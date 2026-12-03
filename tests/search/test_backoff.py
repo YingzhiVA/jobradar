@@ -220,3 +220,22 @@ def test_polite_client_identifies_as_jobradar_not_a_browser():
     with polite_client(5.0, headers={"Accept": "text/html"}) as client:
         assert client.headers["User-Agent"] == USER_AGENT
         assert client.headers["Accept"] == "text/html"
+
+
+def test_a_bot_challenge_after_the_first_on_its_domain_is_one_line(caplog):
+    challenge = (429, {"cf-mitigated": "challenge", "Content-Type": "text/html"}, b"<title>Security Check</title>")
+    transport, seen, slept = _transport([challenge, challenge, challenge])
+    with caplog.at_level(logging.INFO, logger="jobradar.search.sources.backoff"):
+        with httpx.Client(transport=transport) as client:
+            for tenant in ("nvidia.wd5", "abbott.wd5", "roche.wd3"):
+                assert client.post(f"https://{tenant}.myworkdayjobs.com/jobs", json={}).status_code == 429
+    messages = [r.getMessage() for r in caplog.records]
+    described = [m for m in messages if "the response:" in m]
+    assert len(described) == 1 and "nvidia.wd5.myworkdayjobs.com" in described[0]
+    again = [m for m in messages if "a bot challenge again" in m]
+    assert again == [
+        "429 POST from abbott.wd5.myworkdayjobs.com: a bot challenge again; not retried",
+        "429 POST from roche.wd3.myworkdayjobs.com: a bot challenge again; not retried",
+    ]
+    assert all(r.levelno == logging.INFO for r in caplog.records if "a bot challenge again" in r.getMessage())
+    assert len(seen) == 3 and slept == []

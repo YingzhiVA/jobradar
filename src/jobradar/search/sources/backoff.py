@@ -50,7 +50,9 @@ from costing a minute per board:
 - a Retry-After longer than MAX_WAIT seconds is not waited out.
 
 The first refusal from each host is logged with its response headers and the
-start of its body. That is the evidence for telling a rate limit (Retry-After,
+start of its body, except a bot challenge on a domain that has already
+answered with one this run: that one is a single line, since every Workday
+board after the first would otherwise print the same wall of headers. That is the evidence for telling a rate limit (Retry-After,
 RateLimit-* headers, a JSON error) from a block (a CDN's "Access Denied"
 page), which the bare status line can't show. An HTML body is logged as its
 visible text: Workday's refusal page opens with several hundred characters of
@@ -221,6 +223,7 @@ class BackoffTransport(httpx.BaseTransport):
         self._sleep = sleep
         self._jitter = jitter
         self._described: set[str] = set()
+        self._challenged: set[str] = set()
         self._exhausted: Counter[str] = Counter()
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
@@ -235,6 +238,14 @@ class BackoffTransport(httpx.BaseTransport):
             response = self._inner.handle_request(request)
             if response.status_code not in RETRY_STATUSES:
                 return response
+            challenged = is_bot_challenge(response)
+            if challenged and domain in self._challenged:
+                # The first challenge on this domain was described in full.
+                logger.info(
+                    "%s %s from %s: a bot challenge again; not retried",
+                    response.status_code, request.method, host,
+                )
+                return response
             if host not in self._described:
                 self._described.add(host)
                 logger.warning(
@@ -243,7 +254,8 @@ class BackoffTransport(httpx.BaseTransport):
                 )
             if self._exhausted[domain] >= EXHAUSTED_LIMIT:
                 return response  # this domain is refusing everything: don't wait
-            if is_bot_challenge(response):
+            if challenged:
+                self._challenged.add(domain)
                 self._exhausted[domain] = EXHAUSTED_LIMIT
                 logger.warning(
                     "%s answered with a Cloudflare bot challenge (cf-mitigated: challenge), "

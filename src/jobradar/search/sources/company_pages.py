@@ -2180,6 +2180,20 @@ def _eightfold_location(position: dict, market: Market = CH) -> str | None:
     return "; ".join(dict.fromkeys(segments)) or None
 
 
+# Eightfold's own workplace values beyond the usual ones. NVIDIA marks every
+# Swiss position "remote_local" (remote within the country, sometimes with a
+# Zurich office as the alternative), which parse_workplace_type doesn't know.
+_EIGHTFOLD_REMOTE = {"remote_local": True}
+
+
+def _eightfold_remote(position: dict) -> bool | None:
+    option = position.get("workLocationOption")
+    from_type = parse_workplace_type(option)
+    if from_type is not None or not isinstance(option, str):
+        return from_type
+    return _EIGHTFOLD_REMOTE.get(option.strip().lower())
+
+
 def _eightfold_in_scope(position: dict, market: Market = CH) -> bool:
     return any(
         loc.rpartition(", ")[2] == market.country_code
@@ -2199,7 +2213,10 @@ def _fetch_eightfold(
     # match the host, so the slug carries both: "jobs.on.com:on.com". The
     # site's robots.txt allows /api/pcsx, which is what its own careers page
     # calls: a paginated search with metadata only, and a per-position detail
-    # call carrying the description.
+    # call carrying the description. The search takes the market's country,
+    # as the careers page's own location filter sends it, so a board of
+    # thousands (NVIDIA) costs a page or three; the in-scope check below stays
+    # as the guard.
     host, _, domain = slug.partition(":")
     if not host or not domain:
         raise ValueError(f"Eightfold slug must be 'host:domain', got {slug!r}")
@@ -2207,7 +2224,9 @@ def _fetch_eightfold(
     postings: list[RawPosting] = []
     start = 0
     for _ in range(_EIGHTFOLD_MAX_PAGES):
-        resp = client.get(f"{base}/search", params={"domain": domain, "start": start})
+        resp = client.get(
+            f"{base}/search", params={"domain": domain, "start": start, "location": market.country}
+        )
         resp.raise_for_status()
         data = resp.json().get("data") or {}
         page = data.get("positions") or []
@@ -2240,7 +2259,7 @@ def _fetch_eightfold(
                     company=company_name,
                     description=strip_html(job.get("jobDescription") or ""),
                     location=location,
-                    remote=parse_workplace_type(position.get("workLocationOption")),
+                    remote=_eightfold_remote(position),
                     raw={
                         "id": position_id,
                         "atsJobId": position.get("atsJobId"),
@@ -2256,6 +2275,230 @@ def _fetch_eightfold(
     raise ValueError(
         f"Eightfold board {slug!r} has more than {_EIGHTFOLD_MAX_PAGES} pages; check the slug"
     )
+
+
+# --- Phenom ------------------------------------------------------------------
+
+
+# Phenom runs large employers' careers sites on their own domain
+# (careers.roche.com, www.jobs.abbott), in front of whatever ATS takes the
+# application: for Roche and Abbott, Workday, whose job sites Cloudflare's bot
+# check has refused most runs since 2026-11-16. Phenom's own pages answer. The
+# search page embeds its results as JSON (phApp.ddo -> eagerLoadRefineSearch:
+# totalHits and a page of ten jobs, each with its locations and a teaser),
+# filtered by country (qcountry) and paged by offset (from). Each job's page
+# carries a schema.org JobPosting with the full description. robots.txt
+# disallows only the apply, tracking and widget paths. Verified on Roche (140
+# Swiss postings) and Abbott (12), 2026-12-03.
+#
+# Only qcountry and from: the "s=1" its own paging links add drops the country
+# filter, and Roche's search then counts 1,166 postings worldwide. The first
+# page's total bounds the paging, so a page that loses the filter some other
+# way can't stretch the read to the whole site.
+_PHENOM_MAX_PAGES = 50
+_PHENOM_DDO_RE = re.compile(r"phApp\.ddo\s*=\s*")
+
+
+def _phenom_search(page_html: str) -> tuple[list[dict], int]:
+    """A search page's jobs and the search's total, from its embedded data."""
+    match = _PHENOM_DDO_RE.search(page_html)
+    if not match:
+        raise ValueError("no Phenom search data (phApp.ddo) on the page")
+    ddo, _ = json.JSONDecoder().raw_decode(page_html, match.end())
+    search = ddo.get("eagerLoadRefineSearch") or {}
+    jobs = (search.get("data") or {}).get("jobs") or []
+    return [j for j in jobs if isinstance(j, dict)], int(search.get("totalHits") or 0)
+
+
+def _phenom_locations(job: dict) -> list[str]:
+    names = job.get("multi_location") or [job.get("cityStateCountry") or job.get("location")]
+    return list(dict.fromkeys(n.strip() for n in names if isinstance(n, str) and n.strip()))
+
+
+def _phenom_in_market(job: dict, market: Market = CH) -> bool:
+    country = market.country.lower()
+    return (job.get("country") or "").strip().lower() == country or any(
+        loc.lower().endswith(country) for loc in _phenom_locations(job)
+    )
+
+
+def _fetch_phenom(
+    company_name: str,
+    slug: str,
+    client: httpx.Client,
+    known: KnownPostings = _NOTHING_KNOWN,
+    market: Market = CH,
+) -> list[RawPosting]:
+    # The slug is the site's host and the path its pages live under, as in
+    # its URLs: "careers.roche.com:global/en", "www.jobs.abbott:us/en".
+    host, _, path = slug.partition(":")
+    path = path.strip("/")
+    if not host or not path:
+        raise ValueError(f"Phenom slug must be 'host:path', got {slug!r}")
+    base = f"https://{host}/{path}"
+    postings: list[RawPosting] = []
+    offset = 0
+    total: int | None = None
+    for _ in range(_PHENOM_MAX_PAGES):
+        params: dict = {"qcountry": market.country}
+        if offset:
+            params["from"] = offset
+        resp = client.get(f"{base}/search-results", params=params)
+        resp.raise_for_status()
+        jobs, page_total = _phenom_search(resp.text)
+        total = page_total if total is None else total
+        for job in jobs:
+            job_id = str(job.get("jobId") or "").strip()
+            if not job_id or not _phenom_in_market(job, market):
+                continue
+            title = job.get("title", "")
+            location = "; ".join(_phenom_locations(job)) or None
+            stored = known.by_segment(host, job_id)
+            if stored:
+                postings.append(_listing_only("phenom", stored, title, company_name, location))
+                continue
+            url = f"{base}/job/{job_id}"
+            page = client.get(url)
+            if page.status_code == 404:
+                logger.info("Skipping unavailable %s job %s", company_name, job_id)
+                continue
+            page.raise_for_status()
+            ld = _job_posting_ld(page.text) or {}
+            postings.append(
+                RawPosting(
+                    source="phenom",
+                    url=url,
+                    title=title or ld.get("title", ""),
+                    company=company_name,
+                    # The teaser is a three-line summary; the JobPosting has the ad.
+                    description=strip_html(ld.get("description") or job.get("descriptionTeaser") or ""),
+                    location=location,
+                    raw={
+                        "jobId": job_id,
+                        "category": job.get("category"),
+                        "type": job.get("type"),
+                        "postedDate": job.get("postedDate"),
+                    },
+                )
+            )
+        offset += len(jobs)
+        if not jobs or offset >= total:
+            return postings
+    raise ValueError(f"Phenom board {slug!r} has more than {_PHENOM_MAX_PAGES} pages; check the slug")
+
+
+# --- Novartis -----------------------------------------------------------------
+
+
+# novartis.com runs its own job search (a Drupal view) over the postings of
+# its Workday board, which Workday's Cloudflare bot check has refused most runs
+# since 2026-11-16. The search is a server-rendered table filtered by a country
+# code (country[]=LOC_CH), ten rows a page by a 0-based page parameter, with
+# "Showing N results" above it; each row has the job's link, title, function,
+# country and site. Job pages carry no structured data: the ad is a run of
+# job_description blocks, each a heading (Summary, About the Role, ...) and a
+# text field. robots.txt disallows only the site search (/search?). Verified
+# 2026-12-03: 38 Swiss postings, as on Workday.
+#
+# The pages are requested sorted by job title: in the view's default order the
+# rows shift between requests, and four pages gave 31 distinct postings of 38.
+# Sorted, they gave all 38. A row seen twice anyway is read once.
+_NOVARTIS_MAX_PAGES = 30
+_NOVARTIS_JOB_PATH = "/careers/career-search/job/details/"
+_NOVARTIS_TOTAL_RE = re.compile(r"Showing\s+([\d,]+)\s+results")
+_NOVARTIS_LINK_RE = re.compile(r'<a href="(/careers/career-search/job/details/[^"]+)">(.*?)</a>(.*?)</td>', re.S)
+_NOVARTIS_CELL_RE = re.compile(r'<td class="views-field views-field-field-job-([a-z-]+)">(.*?)</td>', re.S)
+_NOVARTIS_SECTION_RE = re.compile(
+    r'<h3 class="field_job_description[^"]*"[^>]*>(.*?)</h3>\s*'
+    r'<div class="clearfix text-formatted field[^"]*">(.*?)</div>',
+    re.S,
+)
+
+
+def _novartis_rows(page_html: str) -> list[dict]:
+    """One dict per job row of a search page: path, title, terms (employment
+    type), function, country and site."""
+    rows = []
+    for block in page_html.split("<tr")[1:]:
+        link = _NOVARTIS_LINK_RE.search(block)
+        if not link:
+            continue
+        cells = {name: strip_html(value) for name, value in _NOVARTIS_CELL_RE.findall(block)}
+        rows.append(
+            {
+                "path": html.unescape(link.group(1)),
+                "title": strip_html(link.group(2)),
+                "terms": strip_html(link.group(3)),
+                "function": cells.get("business-unit", ""),
+                "country": cells.get("country", ""),
+                "site": cells.get("work-location", ""),
+            }
+        )
+    return rows
+
+
+def _novartis_description(page_html: str) -> str:
+    return "\n\n".join(
+        f"{strip_html(heading)}\n{strip_html(body)}" for heading, body in _NOVARTIS_SECTION_RE.findall(page_html)
+    )
+
+
+def _fetch_novartis(
+    company_name: str,
+    slug: str,
+    client: httpx.Client,
+    known: KnownPostings = _NOTHING_KNOWN,
+    market: Market = CH,
+) -> list[RawPosting]:
+    # The slug is the site's host: "www.novartis.com".
+    host = slug.strip().strip("/")
+    if not host or "/" in host or ":" in host:
+        raise ValueError(f"Novartis slug must be the site's host, got {slug!r}")
+    base = f"https://{host}"
+    postings: list[RawPosting] = []
+    total: int | None = None
+    seen = 0
+    read: set[str] = set()
+    for page_no in range(_NOVARTIS_MAX_PAGES):
+        params: dict = {"country[]": f"LOC_{market.country_code}", "order": "Job Title", "sort": "asc"}
+        if page_no:
+            params["page"] = page_no
+        resp = client.get(f"{base}/careers/career-search", params=params)
+        resp.raise_for_status()
+        if total is None:
+            found = _NOVARTIS_TOTAL_RE.search(strip_html(resp.text))
+            total = int(found.group(1).replace(",", "")) if found else 0
+        rows = _novartis_rows(resp.text)
+        for row in rows:
+            url = urljoin(base, row["path"])
+            if url in read or market.country.lower() not in row["country"].lower():
+                continue
+            read.add(url)
+            location = ", ".join(part for part in (row["site"], row["country"]) if part) or None
+            stored = known.exact(url)
+            if stored:
+                postings.append(_listing_only("novartis", stored, row["title"], company_name, location))
+                continue
+            page = client.get(url)
+            if page.status_code == 404:
+                logger.info("Skipping unavailable %s job %s", company_name, row["path"])
+                continue
+            page.raise_for_status()
+            postings.append(
+                RawPosting(
+                    source="novartis",
+                    url=url,
+                    title=row["title"],
+                    company=company_name,
+                    description=_novartis_description(page.text),
+                    location=location,
+                    raw={"terms": row["terms"], "function": row["function"]},
+                )
+            )
+        seen += len(rows)
+        if not rows or seen >= total:
+            return postings
+    raise ValueError(f"Novartis search has more than {_NOVARTIS_MAX_PAGES} pages; check the filter")
 
 
 # --- Oracle Recruiting Cloud (ELCA) -------------------------------------------
@@ -2395,6 +2638,8 @@ _FETCHERS = {
     "breezy": _fetch_breezy,
     "eightfold": _fetch_eightfold,
     "oracle": _fetch_oracle,
+    "phenom": _fetch_phenom,
+    "novartis": _fetch_novartis,
 }
 
 
@@ -2405,14 +2650,17 @@ _SKIPS_KNOWN = frozenset(
     {
         "smartrecruiters", "workday", "bamboohr", "join", "avature",
         "successfactors", "brassring", "prospective", "onlyfy", "breezy",
-        "eightfold", "oracle", "personio",
+        "eightfold", "oracle", "personio", "phenom", "novartis",
     }
 )
 
 # The connectors for global boards that filter to the market's country before
 # fetching, and so take the Market.
 _SCOPED_TO_MARKET = frozenset(
-    {"workday", "successfactors", "icims", "onlyfy", "google", "eightfold", "oracle"}
+    {
+        "workday", "successfactors", "icims", "onlyfy", "google", "eightfold", "oracle",
+        "phenom", "novartis",
+    }
 )
 
 
@@ -2477,6 +2725,9 @@ class CompanyPagesSource:
         # retry passes (see backoff.is_bot_challenge): named apart in the
         # detail so a block doesn't read as a flaky board.
         challenged: list[str] = []
+        # The hosts that challenged them: run health names a refusal by host,
+        # and leaves the ones the report already tells out of the email.
+        challenged_hosts: list[str] = []
         # Per-company raw posting count (0 when skipped, raised, or genuinely
         # empty). Carried in meta so it lands in runs.jsonl, giving the monthly
         # health check a per-company liveness history — a board silently going
@@ -2529,6 +2780,9 @@ class CompanyPagesSource:
                             name, ats, exc.response.status_code,
                         )
                         challenged.append(name)
+                        host = exc.request.url.host
+                        if host not in challenged_hosts:
+                            challenged_hosts.append(host)
                     else:
                         logger.warning("Skipping %s (%s): %s", name, ats, exc)
                     skipped.append(name)
@@ -2570,6 +2824,7 @@ class CompanyPagesSource:
                 "company_counts": company_counts,
                 "listing_only": listing_only_total,
                 "bot_challenged": challenged,
+                "bot_challenged_hosts": challenged_hosts,
                 # Every board skipped, for whatever reason: the report says
                 # how many boards went unread when that degrades the run.
                 "skipped": skipped,

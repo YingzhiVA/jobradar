@@ -29,7 +29,8 @@ Compare (assess) with the previous runs' records, most recent first:
 Surface. The report gets a "Run health" section when anything is flagged.
 The email mentions only what is worth an interruption: new templates, and a
 persistent subject on the run it becomes persistent, not on every run after
-(Flag.email). Practice runs record and flag nothing.
+(Flag.email), leaving out the bot-check refusals the report tells of anyway
+(assess's `reported`). Practice runs record and flag nothing.
 
 Not this: a model reading the run log after every run. That is a call per
 run, judgement that varies between runs, and no memory of earlier runs, which
@@ -182,10 +183,21 @@ def _streak(key: tuple[str, str], subject: str | None, history: list[dict | None
     return runs
 
 
-def assess(current: list[dict], history: list[list[dict] | None]) -> list[Flag]:
+def assess(
+    current: list[dict],
+    history: list[list[dict] | None],
+    *,
+    reported: frozenset[str] | set[str] = frozenset(),
+) -> list[Flag]:
     """Flags for this run's warnings (`current`, a WarningCounter snapshot)
     against `history`: earlier runs' snapshots, most recent first, None for a
-    run that has no health record. New first, then persistent, then spikes."""
+    run that has no health record. New first, then persistent, then spikes.
+
+    `reported`: subjects the report and email already tell of on their own,
+    the boards a bot check blocked and the hosts that blocked them. Their
+    flags stay in the report's Run health section but don't email: Workday's
+    check blocks most boards on most runs and lets them through at random, so
+    a board reaches three blocked runs in a row again and again."""
     indexed = [None if h is None else _index(h) for h in history[:HISTORY_RUNS]]
     recorded = [h for h in indexed if h is not None]
     judged = len(recorded) >= MIN_HISTORY
@@ -199,7 +211,8 @@ def assess(current: list[dict], history: list[list[dict] | None]) -> list[Flag]:
         )
         is_new = judged and all(key not in h for h in recorded)
         if is_new:
-            flags.append(Flag(NEW, subjects=top, email=True, **base))
+            told = bool(subjects) and set(subjects) <= reported
+            flags.append(Flag(NEW, subjects=top, email=not told, **base))
 
         persistent = {}
         for subject in subjects or [None]:
@@ -213,7 +226,11 @@ def assess(current: list[dict], history: list[list[dict] | None]) -> list[Flag]:
                 subjects=sorted((s for s in persistent if s is not None), key=lambda s: -persistent[s]),
                 runs=longest,
                 # Mentioned once, on the run a subject becomes persistent.
-                email=any(runs == PERSISTENT_RUNS for runs in persistent.values()),
+                email=any(
+                    runs == PERSISTENT_RUNS
+                    for subject, runs in persistent.items()
+                    if subject not in reported
+                ),
                 **base,
             ))
 

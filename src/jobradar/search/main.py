@@ -52,6 +52,7 @@ from .observability import (
     write_practice_record,
     build_run_record,
     dump_scoring_corpus,
+    last_reads,
 )
 from .ranking import ids_to_leave_unmarked, near_floor_ids, select_with_settings
 from ..schedule import decide as decide_run_day, last_run_date
@@ -217,6 +218,18 @@ def board_outcome(fetch_results: list[FetchResult]) -> tuple[list[str], list[str
     unread = [name for r in fetch_results for name in (r.meta or {}).get("skipped", [])]
     total = sum(len((r.meta or {}).get("company_counts", {})) for r in fetch_results)
     return blocked, unread, total
+
+
+def told_as_blocked(fetch_results: list[FetchResult]) -> set[str]:
+    """The boards a bot check blocked and the hosts that blocked them: the
+    report and email tell of these on their own, so run health keeps their
+    warnings out of the email (run_health.assess's `reported`)."""
+    return {
+        subject
+        for r in fetch_results
+        for key in ("bot_challenged", "bot_challenged_hosts")
+        for subject in (r.meta or {}).get(key, [])
+    }
 
 
 def _drop_uncorroborated(postings: list[RawPosting]) -> tuple[list[RawPosting], list[RawPosting]]:
@@ -486,7 +499,15 @@ def _run(
         health_warnings = [] if practice else warnings.snapshot()
         health_flags = (
             [] if practice
-            else assess(health_warnings, load_history(ROOT / "reports" / RUNS_FILENAME))
+            else assess(
+                health_warnings,
+                load_history(ROOT / "reports" / RUNS_FILENAME),
+                reported=told_as_blocked(fetch_results),
+            )
+        )
+        # Read before this run's record is added: this run didn't read them.
+        last_read = (
+            None if practice else last_reads(ROOT / "reports" / RUNS_FILENAME, blocked_boards)
         )
         for flag in health_flags:
             logger.info("Run health: %s — %s (%s)", flag.kind, flag.template, flag.logger)
@@ -501,6 +522,7 @@ def _run(
             blocked_boards=blocked_boards,
             unread_boards=unread_boards,
             boards_total=boards_total,
+            last_read=last_read,
             practice=practice,
             floors=(thresholds.min_skill, thresholds.min_interest) if practice else None,
             health=health_flags,

@@ -111,6 +111,32 @@ def test_a_subject_on_three_runs_in_a_row_is_persistent_and_emailed_once():
     assert assess([_warning()], [[_warning()]]) == []  # two runs: not yet
 
 
+_BLOCKED = "Skipping %s (%s): blocked by a Cloudflare bot challenge (%d)"
+
+
+def test_a_blocked_board_persists_without_emailing_since_the_report_tells_of_it():
+    # Workday's check blocks most boards on most runs, at random: a board
+    # reaches three blocked runs in a row again and again.
+    blocked = _warning(_BLOCKED, 2, {"Julius Baer": 1, "Lonza": 1}, "jobradar.search.sources.company_pages")
+    [flag] = assess([blocked], [[blocked], [blocked]], reported={"Julius Baer", "Lonza"})
+    assert (flag.kind, flag.runs, flag.email) == (PERSISTENT, 3, False)
+    # A subject the report doesn't tell of still emails.
+    [flag] = assess([blocked], [[blocked], [blocked]], reported={"Julius Baer"})
+    assert flag.email is True
+
+
+def test_a_new_warning_only_about_blocked_hosts_does_not_email():
+    challenge = _warning(
+        "%s answered with a Cloudflare bot challenge", 1,
+        {"logitech.wd5.myworkdayjobs.com": 1}, "jobradar.search.sources.backoff",
+    )
+    history = [_quiet_run()] * MIN_HISTORY
+    [flag] = assess([challenge], history, reported={"Logitech", "logitech.wd5.myworkdayjobs.com"})
+    assert (flag.kind, flag.email) == (NEW, False)
+    [flag] = assess([challenge], history)
+    assert flag.email is True
+
+
 def test_a_run_without_the_subject_or_without_a_health_record_breaks_the_streak():
     other = _warning(subjects={"https://other.ch/job": 1})
     assert assess([_warning()], [[_warning()], [other], [_warning()]]) == []
