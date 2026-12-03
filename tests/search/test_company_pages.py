@@ -2522,6 +2522,73 @@ def test_ashby_location_lists_secondary_locations():
     assert [p.remote for p in postings] == [True, False, None]
 
 
+def test_ashby_country_only_location_takes_the_address_town():
+    # Legora lists its London office roles as "United Kingdom" and keeps the
+    # town in the posting's address.
+    def job(n, location, workplace_type, country, town):
+        return {
+            "title": f"Role {n}",
+            "jobUrl": f"https://jobs.ashbyhq.com/acme/{n}",
+            "descriptionPlain": "A role.",
+            "location": location,
+            "secondaryLocations": [{"location": "Paris"}] if n == 2 else [],
+            "workplaceType": workplace_type,
+            "address": {"postalAddress": {"addressCountry": country, "addressLocality": town}},
+        }
+
+    payload = {
+        "jobs": [
+            job(1, "United Kingdom", "OnSite", "United Kingdom", "London"),
+            job(2, "United Kingdom", "Hybrid", "United Kingdom", "London"),
+            # A remote role keeps the bare country: it means anywhere in Sweden.
+            job(3, "Sweden", "Remote", "Sweden", "Stockholm"),
+            # Already a town: left alone.
+            job(4, "Zurich", "OnSite", "Switzerland", "Zurich"),
+            # A city-state's town is its country.
+            job(5, "Singapore", "Hybrid", "Singapore", "Singapore"),
+            # No town in the address.
+            job(6, "Poland", "OnSite", "Poland", ""),
+        ]
+    }
+    postings = _fetch_ashby("Acme", "acme", _JsonClient(payload))
+
+    assert [p.location for p in postings] == [
+        "London, United Kingdom",
+        "London, United Kingdom; Paris",
+        "Sweden",
+        "Zurich",
+        "Singapore",
+        "Poland",
+    ]
+
+
+def test_ashby_hybrid_is_not_remote_despite_is_remote():
+    # Ashby sets isRemote on Hybrid postings too (Mistral's Paris office roles,
+    # Wayve's Sunnyvale ones); workplaceType is the field that tells them apart.
+    def job(n, workplace_type, is_remote):
+        return {
+            "title": f"Role {n}",
+            "jobUrl": f"https://jobs.ashbyhq.com/acme/{n}",
+            "descriptionPlain": "A role.",
+            "location": "Paris",
+            "workplaceType": workplace_type,
+            "isRemote": is_remote,
+        }
+
+    payload = {
+        "jobs": [
+            job(1, "Hybrid", True),
+            job(2, "Remote", True),
+            job(3, "OnSite", False),
+            job(4, None, True),
+            job(5, None, None),
+        ]
+    }
+    postings = _fetch_ashby("Acme", "acme", _JsonClient(payload))
+
+    assert [p.remote for p in postings] == [False, True, False, True, None]
+
+
 def test_lever_reads_remote_from_workplace_type():
     payload = [
         {
