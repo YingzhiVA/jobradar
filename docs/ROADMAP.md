@@ -23,7 +23,7 @@ discovery, archiving, filing a RAV month).
 
 These run their own careers sites instead of a standard applicant-tracking
 system, so each needs its own connector. Google (its public job feed) and
-NVIDIA (a Workday board) are supported. The rest were checked in September
+NVIDIA (its Eightfold careers site) are supported. The rest were checked in September
 2026:
 
 - **Microsoft: backlog.** The careers site runs on Eightfold, and robots.txt
