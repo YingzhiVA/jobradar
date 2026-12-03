@@ -469,6 +469,17 @@ def effective_strength(requirement: _Requirement) -> str:
 # ("Du führst, entwickelst und coachst ein engagiertes Team"), hence the width.
 _LINE_MANAGEMENT_RE = re.compile(
     r"people[\s-]manag"
+    # The term itself, which no marker below covered: "Experience in line
+    # management" and "5+ years of direct line management" (Roche,
+    # 2026-12-03), "direct line management responsibility" (Swiss Re) were
+    # all dropped as "other" after the model had tagged them right.
+    r"|line[\s-]manag"
+    # People as the object: "Several years of experience managing people",
+    # "including managers of people", "accountability for people",
+    # "Experience leading people".
+    r"|\bmanag(?:e|es|ing)\s+people\b|\bmanagers?\s+of\s+people\b"
+    r"|accountab\w*\s+for\s+people\b|\blead(?:s|ing)?\s+(?:\w+\s+)?people\b"
+    r"|disciplinary\s+(?:lead|manag|respons)"
     # "Demonstrated people leadership" and "Proven people leadership experience,
     # including leading, developing, and retaining high-performing teams" both
     # failed every marker below, so a tag the model got right was discarded.
@@ -493,6 +504,14 @@ _LINE_MANAGEMENT_RE = re.compile(
     r"|personelle\s+Führung|Führungserfahrung|Mitarbeitende\s+führen"
     r"|\bführ(?:e|en|st|t)\b[^.;]{0,80}(?:Mitarbeit|Team|Manager|Spezialist|Führungskräfte)"
     r"|\bf[üu]hr(?:en|ung)\s+von\s+[^.;]{0,40}?(?:Mitarbeit|team|Führungskräfte)"
+    # Führung with a second noun before its object, or with "eines": "Führung
+    # und Entwicklung von Mitarbeitenden", "Führung eines Teams von fünf …",
+    # "Führung und Weiterentwicklung eines wachsenden Vertriebsteams".
+    r"|\bF[üu]hrung\s+(?:und\s+\w+\s+)?(?:von|eines|einer)\b[^.;]{0,60}?(?:Mitarbeit|team|Kolleg|Personen)"
+    # Mitarbeitende as the object, ahead of the verb: "Mitarbeitende zu
+    # motivieren, einzubinden und erfolgreich zu führen", "Mitarbeitende in
+    # einem … Umfeld geführt".
+    r"|Mitarbeit\w*[^.;]{0,80}\b(?:führen|geführt)\b"
     r"|\bLeitung\s+(?:eines|einer|des|der|von)\b[^.;]{0,50}?team"
     r"|Führung\s+über\s+[^.;]{0,20}?(?:Ebenen|Hierarchie|Stufen)"
     r"|Personalverantwortung|Personalführung|disziplinarisch\w*\s+Führung|Führungsverantwortung",
@@ -514,7 +533,10 @@ _NOT_LINE_MANAGEMENT_RE = re.compile(
     # having managed anyone. "Bereitschaft" (willingness) turns a requirement
     # into an attitude: "Erfahrung in einer Führungsrolle oder die Bereitschaft,
     # Führungsverantwortung zu übernehmen".
-    r"|fachlich\w*\s+Führung|Bereitschaft|\bProjekt\w*|\bProgramm\w*",
+    # "disziplinarische und fachliche Führungserfahrung" asks for both, so
+    # "fachlich" right after "und" is no veto; "ohne disziplinarische
+    # Verantwortung" is one.
+    r"|(?<!und\s)fachlich\w*\s+Führung|ohne\s+disziplinarisch|Bereitschaft|\bProjekt\w*|\bProgramm\w*",
     re.IGNORECASE,
 )
 

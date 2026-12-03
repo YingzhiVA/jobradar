@@ -274,6 +274,50 @@ def test_german_line_management_demands_gate():
         assert unmet_gates([req(quote, "seniority_mismatch")]) == [quote], quote
 
 
+def test_the_words_line_management_gate():
+    """No marker covered the term itself, so the scorer dropped these as
+    "other" after the model had tagged them right (Roche, 2026-12-03)."""
+    for quote in [
+        "Experience in line management",
+        "Demonstrate 5+ years of direct line management and executive leadership experience",
+        "At least 4 years of leadership experience with direct line management responsibility",
+        "including line management",
+        "Several years of experience managing people",
+        "You have 5+ years of experience in senior leadership roles overseeing large, complex "
+        "teams or functional groups, including managers of people",
+        "at least 5 years' experience in a senior technical or functional leadership with "
+        "accountability for people",
+        "Experience leading people",
+    ]:
+        assert unmet_gates([req(quote, "seniority_mismatch")]) == [quote], quote
+
+
+def test_more_german_line_management_demands_gate():
+    for quote in [
+        "Erfahrung in der Führung und Entwicklung von Mitarbeitenden",
+        "Führung eines Teams von fünf erfahrenen Transaction Managern",
+        "Sie verfügen über mindestens 5 Jahre Erfahrung in der Führung eines Vertriebsteams im Außendienst",
+        "Sie können eine nachgewiesene Erfolgsbilanz in der Führung und Weiterentwicklung "
+        "eines wachsenden Vertriebsteams vorweisen.",
+        "Sie verstehen es, Mitarbeitende zu motivieren, einzubinden und erfolgreich zu führen.",
+        "Mitarbeitende in einem industriellen Forschungs- und Entwicklungsumfeld geführt",
+        "in der Führung eines Teams mit mehr als 5 Personen",
+        "disziplinarische und fachliche Führungserfahrung in multikulturellen Teams",
+    ]:
+        assert unmet_gates([req(quote, "seniority_mismatch")]) == [quote], quote
+
+
+def test_line_management_with_a_matrix_alternative_does_not_gate():
+    """Satisfiable without ever having had a direct report."""
+    quote = "Minimum 2 years prior line management experience or 3-5 years matrixed leadership experience"
+    assert unmet_gates([req(quote, "seniority_mismatch")]) == []
+
+
+def test_leading_without_disciplinary_authority_is_not_managing_people():
+    quote = "Fähigkeit, technische Richtung vorzugeben und Engineers ohne disziplinarische Verantwortung zu führen"
+    assert unmet_gates([req(quote, "seniority_mismatch")]) == []
+
+
 def test_german_functional_leadership_is_not_managing_people():
     """"fachliche Führung" is leadership without line authority — the German
     counterpart of leading cross-functionally.
