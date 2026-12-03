@@ -80,9 +80,11 @@ Takeda's (wd502) has got through nearly every time. jobradar doesn't try to
 get past the check: a refused board costs one request and is left for the
 next run. A daily run therefore still picks up a Workday board's postings,
 but days late: on 3 December, Snyk and Vontobel had last been read a week
-earlier. The report names each refused board with
-the date of the last run that read it. When an employer's own careers site
-lists its jobs, a connector for that site is the better entry.
+earlier. The report names each refused board with the date of the last run
+that read it. When an employer's own careers site lists its jobs, a connector
+for that site is the better entry. The announcement in the repo's
+discussions, [Workday boards are blocked on most runs](https://github.com/YingzhiVA/jobradar/discussions/79),
+lists the boards still on Workday; tell us there how often yours get through.
 
 avature and successfactors are hand-configured like Workday (their slugs
 aren't guessable single tokens). Where a connector filters to "the market's
