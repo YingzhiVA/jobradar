@@ -212,8 +212,30 @@ def _ashby_location(job: dict) -> str | None:
     primary and its secondaryLocations. A remote-first employer (Overstory)
     gives "United States" as the primary and lists Switzerland among a dozen
     secondaries; the primary alone would fail remote_countries."""
-    names = [job.get("location"), *((loc or {}).get("location") for loc in job.get("secondaryLocations") or [])]
+    names = [_ashby_primary_location(job), *((loc or {}).get("location") for loc in job.get("secondaryLocations") or [])]
     return "; ".join(dict.fromkeys(n.strip() for n in names if isinstance(n, str) and n.strip())) or None
+
+
+def _ashby_primary_location(job: dict) -> str | None:
+    """The posting's primary location, with the office's town added when the
+    location names only the country. Legora lists all 35 of its London roles
+    as "United Kingdom" while the posting's address says London; without the
+    town the region can't be told (England or Scotland, Zurich or Geneva).
+
+    Remote postings keep the bare country: for them it means "anywhere in this
+    country", and a town would make names_a_place treat the role as tied to an
+    office (ElevenLabs gives remote Swedish roles a Stockholm address)."""
+    location = job.get("location")
+    if not isinstance(location, str) or _ashby_remote(job) is True:
+        return location
+    postal = (job.get("address") or {}).get("postalAddress") or {}
+    country = postal.get("addressCountry")
+    town = postal.get("addressLocality")
+    if not (isinstance(country, str) and isinstance(town, str) and town.strip()):
+        return location
+    if location.strip().lower() != country.strip().lower() or town.strip().lower() == country.strip().lower():
+        return location
+    return f"{town.strip()}, {location.strip()}"
 
 
 def _fetch_ashby(company_name: str, slug: str, client: httpx.Client) -> list[RawPosting]:
@@ -232,11 +254,23 @@ def _fetch_ashby(company_name: str, slug: str, client: httpx.Client) -> list[Raw
                 company=company_name,
                 description=description,
                 location=_ashby_location(job),
-                remote=job.get("isRemote") if isinstance(job.get("isRemote"), bool) else None,
+                remote=_ashby_remote(job),
                 raw=job,
             )
         )
     return postings
+
+
+def _ashby_remote(job: dict) -> bool | None:
+    """Whether an Ashby posting is remote. workplaceType decides when it is
+    set: Ashby also sets isRemote on Hybrid postings (all 353 of them across
+    Mistral, Wayve, ElevenLabs and others on 2026-12-03), so isRemote alone
+    passed every hybrid office role through remote_ok. isRemote is the
+    fallback for postings with no workplaceType."""
+    from_type = parse_workplace_type(job.get("workplaceType"))
+    if from_type is not None:
+        return from_type
+    return job["isRemote"] if isinstance(job.get("isRemote"), bool) else None
 
 
 def _fetch_smartrecruiters(

@@ -4,6 +4,28 @@ What changed, newest first. Users run jobradar from a clone, so the practical
 way to get these is `git pull upstream master` (see docs/SETUP.md); the
 version numbers exist to give changes a name.
 
+## 2.4.0 — Seven European AI startups; Ashby hybrid roles aren't remote (2026-12-03)
+
+- **The shared list adds Mistral AI, ElevenLabs, Poolside AI, Black Forest
+  Labs, Synthesia, Owkin and Pigment.** All seven post remote roles that can
+  be held in Europe or the UK. ElevenLabs is remote-first: about 80 of
+  ~100 postings are remote, each naming the countries it hires in, eight of
+  them Switzerland on 2026-12-03. Mistral (~20 remote of ~275), Black
+  Forest Labs and Pigment mix a few remote roles into mostly hybrid boards;
+  Poolside's are "Remote (EMEA)", which passes only with remote_ok: true.
+  All but Pigment (Lever) post on Ashby. Select any of them by name in
+  `companies.yaml`.
+- **A hybrid role on an Ashby board no longer counts as remote.** Ashby
+  marks hybrid postings remote too, so with remote_ok: true every hybrid
+  office role on an Ashby board (a Mistral one in Paris, say)
+  passed the location filter. Its workplace type now decides, as it already
+  did for Lever boards: Remote is remote, Hybrid and On-site are not.
+- **An Ashby office role located only by its country gets its town.** Some
+  boards write just "United Kingdom" on an office job (Legora does on all of
+  its London roles) and keep the town in the posting's address. The town is
+  now read from there, so the region filter can place the role. Remote
+  roles keep the bare country, which means anywhere in it.
+
 ## 2.3.1 — Incomplete runs say why (2026-12-02)
 
 - **An incomplete run says why, once.** When too many of your boards could

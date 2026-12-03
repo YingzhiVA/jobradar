@@ -82,7 +82,7 @@ class RawPosting:
     location: str | None = None
     # Whether the source's own structured data says this role is remote. Set
     # only by connectors whose API carries an explicit field for it (Lever's
-    # workplaceType, Ashby/BambooHR's isRemote, ...); None means the source
+    # and Ashby's workplaceType, BambooHR's isRemote, ...); None means the source
     # didn't say, and normalize.py falls back to sniffing the location text.
     # Worth threading through rather than re-deriving: a board that states
     # "remote" alongside a country-level location ("Switzerland") gives the

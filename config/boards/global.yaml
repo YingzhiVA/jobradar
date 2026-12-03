@@ -8,9 +8,9 @@
 # spelled the same: the setup UI merges this file with the market's into one
 # list by industry, so a heading spelled differently shows as a section of
 # its own. Sections, in the market files' order (boards in each):
-#   Big tech & AI labs (7)
-#   AI & data products (1)
-#   Software, SaaS & telecom (2)
+#   Big tech & AI labs (10)
+#   AI & data products (4)
+#   Software, SaaS & telecom (3)
 #   Banking, insurance & finance data (2)
 #   Pharma & biotech (1)
 #   Medtech & digital health (3)
@@ -59,6 +59,30 @@ boards:
   - name: Veeda AI
     ats: ashby
     slug: veeda-ai
+  # Foundation models, HQ in Paris. A large Ashby board (~275 postings, its
+  # slug has a dot in it); about 20 are fully remote, most of them open
+  # across Europe (Paris, London, Amsterdam, Munich, Berlin, Warsaw, Zurich
+  # as the listed locations). Most others are hybrid in Paris, London or
+  # Palo Alto, trimmed by the location gate. In Switzerland: Zurich and
+  # Lausanne among the locations of ~18 postings, 2 of them remote, on
+  # 2026-12-03. UK: London on ~95, 12 remote.
+  - name: Mistral AI
+    ats: ashby
+    slug: mistral.ai
+  # AI models for software engineering, HQ in Paris. A small Ashby board (4
+  # postings on 2026-12-03), 3 of them remote and located "Remote (EMEA)",
+  # which names no country: they pass only with remote_ok: true. One hybrid
+  # role in London.
+  - name: Poolside AI
+    ats: ashby
+    slug: poolside
+  # Image-generation models (FLUX), HQ in Freiburg. A small Ashby board (~19
+  # postings, mostly on-site in Freiburg and San Francisco); a few are remote
+  # across Europe, Zurich and London among the listed locations. In
+  # Switzerland: Zurich on 5 postings, 3 of them remote, on 2026-12-03.
+  - name: Black Forest Labs
+    ats: ashby
+    slug: black-forest-labs
 
   # ── AI & data products ─────────────────────────────────────────────────────
   # Vegetation intelligence for utilities (satellite imagery + ML), remote-
@@ -69,6 +93,29 @@ boards:
   - name: Overstory
     ats: ashby
     slug: overstory
+  # Voice AI (speech synthesis, dubbing, agents), HQ in London and New York
+  # with Polish roots. Remote-first: ~100 postings on an Ashby board, about
+  # 80 remote, each listing the countries it hires in ("Remote; Europe;
+  # Switzerland; Poland; United Kingdom"), which remote_countries reads. In
+  # Switzerland: 8 postings, all remote, on 2026-12-03. UK: ~39, 37 remote.
+  - name: ElevenLabs
+    ats: ashby
+    slug: elevenlabs
+  # AI video avatars, HQ in London. A small Ashby board (~20 postings), nearly
+  # all hybrid in London, Munich, Zurich, Berlin or Paris; remote is the
+  # exception (one "Europe" role on 2026-12-03, plus "UK Remote" as a
+  # secondary location on hybrid London ones). In Switzerland: Zurich on 3
+  # hybrid postings.
+  - name: Synthesia
+    ats: ashby
+    slug: synthesia
+  # AI for drug discovery and diagnostics, HQ in Paris and New York. A small
+  # Ashby board (~9 postings), about half remote within named countries:
+  # France, Germany and the UK in Europe, Boston and New York in the US. No
+  # Swiss postings on 2026-12-03.
+  - name: Owkin
+    ats: ashby
+    slug: owkin
 
   # ── Software, SaaS & telecom ───────────────────────────────────────────────
   # Open-source enterprise software (IBM), HQ in Raleigh. A global Workday
@@ -87,6 +134,14 @@ boards:
   - name: Namespace
     ats: ashby
     slug: namespace
+  # Business planning and forecasting software, HQ in Paris. A Lever board
+  # (~130 postings, mostly hybrid) whose roles carry a country code; about 30
+  # are remote, a handful each in the UK, France, Germany, Sweden, Spain and
+  # the Netherlands, the rest in the US. In Switzerland: 2 postings, Zurich
+  # (hybrid) and one remote "Switzerland", on 2026-12-03. UK: ~24, 4 remote.
+  - name: Pigment
+    ats: lever
+    slug: pigment
 
   # ── Banking, insurance & finance data ──────────────────────────────────────
   # UK-HQ asset manager. An Oracle Recruiting Cloud site (~65 postings, a
