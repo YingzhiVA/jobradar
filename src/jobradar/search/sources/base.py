@@ -56,6 +56,7 @@ _WORKPLACE_TYPE_REMOTE = {
     "onsite": False,
     "on-site": False,
     "on_site": False,
+    "office_based": False,  # Dynatrace's "Office Based"
     "hybrid": False,
 }
 
