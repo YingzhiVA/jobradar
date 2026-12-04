@@ -10,7 +10,7 @@
 # its own. Sections, in the market files' order (boards in each):
 #   Big tech & AI labs (10)
 #   AI & data products (4)
-#   Software, SaaS & telecom (3)
+#   Software, SaaS & telecom (4)
 #   Banking, insurance & finance data (2)
 #   Pharma & biotech (3)
 #   Medtech & digital health (3)
@@ -150,6 +150,16 @@ boards:
   - name: Pigment
     ats: lever
     slug: pigment
+  # Observability software, HQ in Boston, engineering mostly in Austria (Linz,
+  # Vienna). dynatrace.com lists its jobs itself (applications go on to SAP
+  # SuccessFactors); one search call, filtered to the market's country,
+  # carries every ad. About 90 postings worldwide, under half of them remote.
+  # A remote posting still names a city ("Bern"), where Dynatrace has no
+  # office; the connector places it by country instead. In Switzerland: 2
+  # postings on 2026-12-04, both remote (Bern, Lucerne). UK: 4, 3 remote.
+  - name: Dynatrace
+    ats: dynatrace
+    slug: www.dynatrace.com
 
   # ── Banking, insurance & finance data ──────────────────────────────────────
   # UK-HQ asset manager. An Oracle Recruiting Cloud site (~65 postings, a

@@ -36,6 +36,7 @@ from jobradar.search.sources.company_pages import (
     _fetch_oracle,
     _fetch_phenom,
     _fetch_novartis,
+    _fetch_dynatrace,
     _raise_if_challenged,
     LISTING_ROWS_ONLY,
 )
@@ -3410,3 +3411,143 @@ def test_novartis_reads_a_row_repeated_across_pages_once():
 
     assert len(postings) == 12
     assert client.job_pages().count("req-9-role") == 1
+
+
+# --- Dynatrace ---
+
+_DT_BASE = "https://www.dynatrace.com"
+
+
+def _dt_result(job_id, title, country, cities, flex, description="<h2>Your role</h2><p>Build things</p>"):
+    return {
+        "title": title,
+        "clickUri": f"{_DT_BASE}/careers/jobs/{job_id}/",
+        "raw": {
+            "country": [country],
+            "office_locations": cities,
+            "flex_option": [flex],
+            "date": 1796398170000,
+            "job_id": job_id,
+            "description": description,
+            "seniority": ["Experienced and Senior"],
+            "team": ["Product Management"],
+        },
+    }
+
+
+class _DynatraceClient:
+    """dynatrace.com's Coveo proxy: one POST answers the whole search."""
+
+    def __init__(self, results, total=None):
+        self._results = results
+        self._total = len(results) if total is None else total
+        self.posts = []
+
+    def post(self, url, json=None, headers=None):
+        self.posts.append((url, json))
+        return _Resp({"totalCount": self._total, "results": self._results})
+
+
+def test_dynatrace_searches_the_market_country_in_one_call():
+    client = _DynatraceClient([_dt_result("1432032600", "Software Engineer - K8s Operator", "Switzerland", ["Lucerne"], "Remote")])
+
+    postings = _fetch_dynatrace("Dynatrace", "www.dynatrace.com", client)
+
+    assert len(client.posts) == 1
+    url, body = client.posts[0]
+    assert url == f"{_DT_BASE}/api/coveo/search/"
+    assert body["facets"] == [
+        {"field": "country", "numberOfValues": 1000, "currentValues": [{"state": "selected", "value": "Switzerland"}]}
+    ]
+    p = postings[0]
+    assert (p.source, p.url, p.company) == ("dynatrace", f"{_DT_BASE}/careers/jobs/1432032600/", "Dynatrace")
+    assert p.title == "Software Engineer - K8s Operator"
+    assert "Build things" in p.description and "<p>" not in p.description
+    assert p.raw["refreshed"] == "2026-12-04"
+
+
+def test_dynatrace_remote_posting_is_placed_by_country_not_its_nominal_city():
+    # "Bern, Switzerland" on the page, work model Remote, and no Bern office:
+    # the city must not reach the location line, or it resolves a canton and
+    # the posting is judged by commute instead of by remote_countries.
+    client = _DynatraceClient([_dt_result("1453158400", "Product Manager II", "Switzerland", ["Bern"], "Remote")])
+
+    p = _fetch_dynatrace("Dynatrace", "www.dynatrace.com", client)[0]
+
+    assert p.remote is True
+    assert p.location == "Switzerland, Remote"
+    assert CH.region_in(p.location) is None
+    assert p.raw["office_locations"] == ["Bern"]
+    assert p.raw["work_model"] == "Remote"
+
+
+@pytest.mark.parametrize("flex", ["Hybrid", "Office Based"])
+def test_dynatrace_office_and_hybrid_postings_keep_their_cities(flex):
+    client = _DynatraceClient([_dt_result("1", "Engineer", "Austria", ["Linz", "Vienna"], flex)])
+
+    p = _fetch_dynatrace("Dynatrace", "www.dynatrace.com", client, market=replace(CH, country="Austria"))[0]
+
+    assert p.remote is False
+    assert p.location == "Linz, Austria; Vienna, Austria"
+
+
+def test_dynatrace_hybrid_posting_with_remote_as_its_office_falls_back_to_the_country():
+    client = _DynatraceClient([_dt_result("1", "TAM", "Switzerland", ["Remote"], "Hybrid")])
+
+    p = _fetch_dynatrace("Dynatrace", "www.dynatrace.com", client)[0]
+
+    assert p.location == "Switzerland"
+    assert p.remote is False
+
+
+def test_dynatrace_drops_other_countries_if_the_facet_is_ignored():
+    client = _DynatraceClient(
+        [
+            _dt_result("1", "Swiss", "Switzerland", ["Bern"], "Remote"),
+            _dt_result("2", "American", "United States", ["Boston"], "Remote"),
+        ]
+    )
+
+    postings = _fetch_dynatrace("Dynatrace", "www.dynatrace.com", client)
+
+    assert [p.title for p in postings] == ["Swiss"]
+
+
+def test_dynatrace_refuses_a_truncated_search():
+    client = _DynatraceClient([_dt_result("1", "One", "Switzerland", ["Bern"], "Remote")], total=1500)
+
+    with pytest.raises(ValueError):
+        _fetch_dynatrace("Dynatrace", "www.dynatrace.com", client)
+
+
+def test_dynatrace_rejects_a_slug_that_is_not_a_host():
+    with pytest.raises(ValueError):
+        _fetch_dynatrace("Dynatrace", "www.dynatrace.com/careers", _DynatraceClient([]))
+
+
+@pytest.mark.parametrize(
+    ("flex", "passes"),
+    [("Remote", True), ("Hybrid", False), ("Office Based", False)],
+)
+def test_dynatrace_bern_posting_passes_a_zurich_commute_only_when_remote(flex, passes):
+    from jobradar.models import Constraints
+    from jobradar.search.filters import evaluate
+    from jobradar.search.normalize import heuristic_normalize
+
+    constraints = Constraints(
+        allowed_countries=[],
+        allowed_cities=[],
+        allowed_cantons=["Zurich", "Zug"],
+        remote_ok=False,
+        min_percentage=80,
+        max_percentage=100,
+        max_office_days_per_week=None,
+        requires_sponsorship=False,
+        remote_countries=["Switzerland"],
+    )
+    client = _DynatraceClient([_dt_result("1453158400", "Product Manager II", "Switzerland", ["Bern"], flex)])
+    raw = _fetch_dynatrace("Dynatrace", "www.dynatrace.com", client)[0]
+
+    result = evaluate(heuristic_normalize(raw), constraints)
+
+    assert result.passed is passes

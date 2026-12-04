@@ -20,6 +20,7 @@ import logging
 import re
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable
+from datetime import datetime, timezone
 from urllib.parse import unquote, urljoin, urlsplit
 
 import httpx
@@ -2501,6 +2502,113 @@ def _fetch_novartis(
     raise ValueError(f"Novartis search has more than {_NOVARTIS_MAX_PAGES} pages; check the filter")
 
 
+# --- Dynatrace ----------------------------------------------------------------
+
+# dynatrace.com lists its jobs itself; SAP SuccessFactors only takes the
+# application (a job's apply link leads there), and there is no Career Site
+# Builder search to read. The careers page loads its list from a Coveo search
+# the site proxies at /api/coveo/search/: one POST, filtered to the market's
+# country with the page's own `country` facet, returns every posting with its
+# full ad, so there are no detail calls. Verified 2026-12-04: 90 postings
+# worldwide, 2 in Switzerland, 4 in the UK.
+#
+# Every posting names a city, but for a Remote one the city is nominal: "Bern,
+# Switzerland, Remote" where Dynatrace has no Bern office, and the role is
+# missing from the site's own "Office Based" filter. Writing that city into the
+# location would resolve a canton, and a resolved canton puts a remote posting
+# back under the commute check (filters.remote_country_ok). So a Remote
+# posting's location is its country alone; the city stays in raw.
+
+_DYNATRACE_FIELDS = ["country", "office_locations", "flex_option", "date", "job_id", "description", "seniority", "team"]
+# Coveo's cap on one request. A country's postings are a few dozen at most.
+_DYNATRACE_MAX_RESULTS = 1000
+
+
+def _dynatrace_location(countries: list[str], cities: list[str], remote: bool | None) -> str | None:
+    """"Switzerland, Remote" for a remote role; "Linz, Austria; Vienna, Austria"
+    for an office or hybrid one. Cities only pair with a country when the
+    posting names one, the case for every posting seen."""
+    if remote:
+        return "; ".join(f"{country}, Remote" for country in countries) or "Remote"
+    # Some postings give "Remote" as their office; it says nothing about where.
+    cities = [city for city in cities if city.lower() != "remote"]
+    if len(countries) == 1 and cities:
+        return "; ".join(f"{city}, {countries[0]}" for city in cities)
+    return ", ".join(cities + countries) or None
+
+
+def _fetch_dynatrace(
+    company_name: str, slug: str, client: httpx.Client, market: Market = CH
+) -> list[RawPosting]:
+    # The slug is the site's host: "www.dynatrace.com".
+    host = slug.strip().strip("/")
+    if not host or "/" in host or ":" in host:
+        raise ValueError(f"Dynatrace slug must be the site's host, got {slug!r}")
+    resp = client.post(
+        f"https://{host}/api/coveo/search/",
+        json={
+            "q": "",
+            "numberOfResults": _DYNATRACE_MAX_RESULTS,
+            "fieldsToInclude": _DYNATRACE_FIELDS,
+            "facets": [
+                {
+                    "field": "country",
+                    "numberOfValues": 1000,
+                    "currentValues": [{"state": "selected", "value": market.country}],
+                }
+            ],
+        },
+        headers={"Accept": "application/json"},
+    )
+    resp.raise_for_status()
+    data = resp.json()
+    results = data.get("results") or []
+    if (data.get("totalCount") or 0) > len(results):
+        raise ValueError(f"Dynatrace search has more than {len(results)} postings; check the filter")
+    postings: list[RawPosting] = []
+    for result in results:
+        raw = result.get("raw") or {}
+        countries = list(raw.get("country") or [])
+        # The facet filters server-side; this only guards against it being
+        # ignored, which would otherwise bring in every country's postings.
+        if market.country not in countries:
+            continue
+        url = result.get("clickUri") or raw.get("uri")
+        if not url:
+            continue
+        flex = (raw.get("flex_option") or [None])[0]
+        remote = parse_workplace_type(flex)
+        cities = list(raw.get("office_locations") or [])
+        refreshed = raw.get("date")
+        postings.append(
+            RawPosting(
+                source="dynatrace",
+                url=url,
+                title=html.unescape(result.get("title") or ""),
+                company=company_name,
+                description=strip_html(raw.get("description") or ""),
+                location=_dynatrace_location(countries, cities, remote),
+                remote=remote,
+                raw={
+                    "job_id": raw.get("job_id"),
+                    "work_model": flex,
+                    "office_locations": cities,
+                    "seniority": raw.get("seniority"),
+                    "team": raw.get("team"),
+                    # When Dynatrace's search last indexed the posting, not
+                    # when it was published; the site exposes no publish date
+                    # short of one request per job page.
+                    "refreshed": (
+                        datetime.fromtimestamp(refreshed / 1000, tz=timezone.utc).date().isoformat()
+                        if isinstance(refreshed, (int, float))
+                        else None
+                    ),
+                },
+            )
+        )
+    return postings
+
+
 # --- Oracle Recruiting Cloud (ELCA) -------------------------------------------
 
 
@@ -2640,6 +2748,7 @@ _FETCHERS = {
     "oracle": _fetch_oracle,
     "phenom": _fetch_phenom,
     "novartis": _fetch_novartis,
+    "dynatrace": _fetch_dynatrace,
 }
 
 
@@ -2659,7 +2768,7 @@ _SKIPS_KNOWN = frozenset(
 _SCOPED_TO_MARKET = frozenset(
     {
         "workday", "successfactors", "icims", "onlyfy", "google", "eightfold", "oracle",
-        "phenom", "novartis",
+        "phenom", "novartis", "dynatrace",
     }
 )
 

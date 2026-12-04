@@ -4,6 +4,26 @@ What changed, newest first. Users run jobradar from a clone, so the practical
 way to get these is `git pull upstream master` (see docs/SETUP.md); the
 version numbers exist to give changes a name.
 
+## 2.7.0 — Dynatrace's own job search (2026-12-04)
+
+- **Dynatrace can be selected.** Its jobs are listed on dynatrace.com; the
+  apply button leads to SAP SuccessFactors, but there is no SuccessFactors
+  job search to read, so the `successfactors` connector can't reach them. A
+  new `dynatrace` connector reads the site's own search in one call,
+  filtered to your market's country, with every ad included. Add
+  `Dynatrace` to `config/companies.yaml` to scan it. On 2026-12-04 it
+  listed 2 Swiss postings and 4 in the UK.
+- **A remote Dynatrace role is placed by its country, not its city.** Each
+  posting names a city even when its work model is Remote: "Product
+  Manager II" reads "Bern, Switzerland", yet Dynatrace has no Bern office and
+  the role is not among the site's office-based jobs. The connector gives a
+  remote role the location "Switzerland, Remote", so it passes on
+  `remote_countries` instead of failing a commute check against a city
+  nobody works in. Hybrid and office-based roles keep their cities and are
+  checked against your cantons as usual.
+- **"Office Based" is read as not remote** wherever a board sends a work
+  model, alongside onsite and hybrid.
+
 ## 2.6.1 — Line management asked for in so many words counts (2026-12-03)
 
 - **A posting that asks for line management in so many words is held to
