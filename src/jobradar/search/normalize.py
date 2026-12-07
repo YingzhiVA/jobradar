@@ -19,7 +19,7 @@ from pydantic import BaseModel
 
 from ..markets import CH, Market
 from ..models import Constraints, Posting, posting_id
-from .filters import names_a_place, remote_country_ok
+from .filters import names_a_place, names_region, remote_country_ok
 from .sources.base import RawPosting
 
 logger = logging.getLogger(__name__)
@@ -369,6 +369,20 @@ def _needs_canton(posting: Posting, constraints: Constraints | None) -> bool:
     return True
 
 
+def _needs_remote(posting: Posting, constraints: Constraints | None) -> bool:
+    """Whether only the remote flag stands between this posting and the
+    location check: its line names a region covering a remote country
+    ("Europe"), and remote_country_ok passes that once the role is known to be
+    remote. Without this, a posting whose other fields the heuristics settled
+    never reached the model that could read "fully remote" in its description.
+    """
+    return (
+        constraints is not None
+        and posting.remote is None
+        and names_region(posting.location_text, constraints)
+    )
+
+
 def fill_gaps(
     posting: Posting,
     client: anthropic.Anthropic | None,
@@ -385,6 +399,7 @@ def fill_gaps(
         posting.employment_pct_max is None
         or posting.office_days_per_week is None
         or _needs_canton(posting, constraints)
+        or _needs_remote(posting, constraints)
     )
     if needs_llm and client is not None:
         posting = llm_fill_gaps(posting, client, market)

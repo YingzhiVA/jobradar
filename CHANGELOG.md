@@ -4,6 +4,33 @@ What changed, newest first. Users run jobradar from a clone, so the practical
 way to get these is `git pull upstream master` (see docs/SETUP.md); the
 version numbers exist to give changes a name.
 
+## 2.8.0 — Remote across Europe, and web search hits read from their board (2026-12-07)
+
+- **A remote role open across Europe counts for your remote countries.**
+  `remote_countries` matched country names only, so a posting located
+  "Europe" with work type Remote failed it even with Switzerland listed.
+  Fundamental's "Product Manager - Data Science" was dropped that way on
+  2026-12-07. A remote posting whose location names a region that includes
+  one of your countries now passes: "Europe", "EMEA", "EU" or "EEA" for any
+  European country, "DACH" for Germany, Austria and Switzerland. Switzerland
+  and the UK count as covered by "EU" and "EEA" although neither is a member,
+  because location lines use them loosely for Europe. Whether the employer
+  can actually hire you from your country is left to the scorer and to you.
+  Over the 110 runs on record, 10 remote postings dropped on location would
+  have passed. Office-based and hybrid roles are unchanged and still have to
+  be in your cantons. The web search is told such roles are acceptable, so it
+  no longer leaves them out itself.
+- **Web search hits on Ashby, Lever and Greenhouse are read from the
+  company's board.** The web search passes on only what its result snippet
+  says, which rarely includes the location or whether the role is remote.
+  Fundamental's posting arrived with neither and failed the location check
+  for lack of data. A hit whose link is a posting on jobs.ashbyhq.com,
+  jobs.lever.co or (job-)boards.greenhouse.io now takes the posting's own
+  title, full description, location and remote flag from that company's
+  public board, with one request per board. A posting the board lists needs
+  no separate liveness check. One the board doesn't list is kept as found
+  and checked as before.
+
 ## 2.7.0 — Dynatrace's own job search (2026-12-04)
 
 - **Dynatrace can be selected.** Its jobs are listed on dynatrace.com; the

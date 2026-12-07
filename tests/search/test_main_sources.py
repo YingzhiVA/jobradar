@@ -209,6 +209,14 @@ def test_location_desc_mentions_country_scoped_remote_when_configured():
     assert "Switzerland" in desc
 
 
+def test_location_desc_admits_remote_across_a_covering_region():
+    # Otherwise the scout leaves "Remote (Europe)" out as "somewhere else".
+    constraints = Constraints(
+        **{**BASE_CONSTRAINTS.__dict__, "remote_ok": False, "remote_countries": ["Switzerland"]}
+    )
+    assert "Europe" in _build_location_desc(constraints)
+
+
 def test_location_desc_prefers_unrestricted_remote_when_remote_ok():
     # remote_ok already accepts remote roles anywhere, so the narrower
     # country-scoped phrasing would only contradict it.

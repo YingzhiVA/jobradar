@@ -557,3 +557,31 @@ def test_llm_filled_does_not_claim_values_the_heuristics_found():
 def test_llm_filled_is_empty_without_the_llm():
     posting = normalize(make_raw("No details."), None)
     assert posting.llm_filled == []
+
+
+def test_a_region_with_remote_unknown_asks_the_model_for_remote():
+    # "Europe" with nothing saying remote, everything else settled, and no
+    # canton list: only the remote flag decides the location check, so the
+    # gap-fill has to run and read it.
+    constraints = Constraints(
+        **{**_CANTON_CONSTRAINTS.__dict__, "allowed_cantons": [], "remote_ok": False,
+           "remote_countries": ["Switzerland"]}
+    )
+    client = _StubClient(remote=True)
+    posting = normalize(
+        make_raw(_FULLY_RESOLVED_DESCRIPTION, location="Europe"), client, constraints=constraints
+    )
+    assert posting.remote is True
+    assert "remote" in posting.llm_filled
+
+
+def test_a_region_already_known_remote_needs_no_model():
+    constraints = Constraints(
+        **{**_CANTON_CONSTRAINTS.__dict__, "allowed_cantons": [], "remote_ok": False,
+           "remote_countries": ["Switzerland"]}
+    )
+    client = _FakeClient()
+    normalize(
+        make_raw(_FULLY_RESOLVED_DESCRIPTION, location="Remote - Europe"), client, constraints=constraints
+    )
+    assert client.messages.called is False

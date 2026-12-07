@@ -11,7 +11,12 @@ from jobradar.search.sources.web_search import (
     _search_queries,
     _url_key,
 )
-from jobradar.search.sources.base import LIVENESS_CONFIRMED, LIVENESS_UNVERIFIED
+from jobradar.search.sources.base import (
+    LIVENESS_CONFIRMED,
+    LIVENESS_LISTED,
+    LIVENESS_UNVERIFIED,
+    RawPosting,
+)
 
 
 class _Block:
@@ -105,6 +110,11 @@ def _no_network_liveness(monkeypatch):
     # the parser/search-count tests stay hermetic. Liveness is tested in
     # test_liveness.
     monkeypatch.setattr("jobradar.search.sources.web_search.filter_live", _all_confirmed)
+    # Same for reading leads back from their ATS boards (tested in
+    # test_ats_lookup): no board answers, so every lead goes to liveness.
+    monkeypatch.setattr(
+        "jobradar.search.sources.web_search.read_from_boards", lambda leads: (list(leads), 0)
+    )
 
 
 def test_extract_plain_json_object():
@@ -467,3 +477,47 @@ def test_fetch_reports_unverified_links_apart_from_confirmed_ones(monkeypatch):
     assert result.meta["live"] == 1
     assert result.meta["unverified"] == 1
     assert "1 live, 1 unverified" in result.detail
+
+
+def test_fetch_reads_board_leads_and_skips_their_liveness_probe(monkeypatch):
+    # A lead its ATS board lists comes back with the board's location and needs
+    # no probe; any other lead still goes through liveness.
+    probed: list[str] = []
+
+    def _probe(postings):
+        probed.extend(p.url for p in postings)
+        return _all_confirmed(postings)
+
+    def _boards(leads):
+        out = []
+        for p in leads:
+            if "ashbyhq" in p.url:
+                p = RawPosting(
+                    source=p.source, url=p.url, title=p.title, company=p.company,
+                    description="full text", location="Europe", remote=True,
+                    raw={"ats_board": {"ats": "ashby", "slug": "fundamental"}},
+                    liveness=LIVENESS_LISTED,
+                )
+            out.append(p)
+        return out, 1
+
+    monkeypatch.setattr("jobradar.search.sources.web_search.filter_live", _probe)
+    monkeypatch.setattr("jobradar.search.sources.web_search.read_from_boards", _boards)
+    resp = _Response(
+        content=[
+            _Block(
+                "text",
+                '{"postings": ['
+                '{"title": "PM", "company": "Fundamental", '
+                '"url": "https://jobs.ashbyhq.com/fundamental/c6e4a9a3-9f9c-4089-ad4b-9f82e9af2e28"},'
+                '{"title": "B", "company": "C", "url": "https://c.example/b"}]}',
+            )
+        ],
+        web_search_requests=1,
+    )
+    result = _source(resp).fetch()
+    assert probed == ["https://c.example/b"]
+    assert [p.location for p in result.postings] == ["Europe", None]
+    assert result.meta["board_read"] == 1
+    assert result.meta["live"] == 2
+    assert "1 read from their ATS board" in result.detail

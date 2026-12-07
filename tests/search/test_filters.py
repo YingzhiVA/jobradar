@@ -1,3 +1,5 @@
+import pytest
+
 from jobradar.search.filters import company_is_named, could_pass_location, filter_postings, names_a_place
 from jobradar.models import Constraints, Posting
 
@@ -345,6 +347,75 @@ def test_lines_with_a_town_name_a_place():
         "WINTERTHUR, Switzerland",
     ]:
         assert names_a_place(line, _REMOTE_CH_CONSTRAINTS), line
+
+
+# --- remote across a region that covers a remote country -----------------
+#
+# Fundamental's "Product Manager - Data Science" (2026-12-07): Ashby says
+# location "Europe", workplace Remote. remote_countries named Switzerland and
+# the UK, neither of which is in "Europe" as a string, so it was dropped.
+
+_REMOTE_CH_UK_CONSTRAINTS = Constraints(
+    **{**_REMOTE_CH_CONSTRAINTS.__dict__, "remote_countries": ["Switzerland", "United Kingdom"]}
+)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Europe",
+        "Remote - Europe",
+        "Remote (EU)",
+        "EU-based, remote",
+        "EMEA",
+        "Europe (CET +/- 2h)",
+        "Eastern Europe",
+        "United States; Europe",
+        "European Union",
+    ],
+)
+def test_a_remote_role_open_across_europe_passes(line):
+    posting = make_posting(location_text=line, canton=None, remote=True)
+    kept, _ = filter_postings([posting], _REMOTE_CH_UK_CONSTRAINTS)
+    assert kept == [posting], line
+
+
+def test_a_region_does_not_admit_an_office_role():
+    posting = make_posting(location_text="Europe", canton=None, remote=False)
+    kept, _ = filter_postings([posting], _REMOTE_CH_UK_CONSTRAINTS)
+    assert kept == []
+
+
+def test_a_region_must_cover_a_remote_country():
+    # DACH covers Switzerland, not the UK.
+    uk_only = Constraints(**{**_REMOTE_CH_CONSTRAINTS.__dict__, "remote_countries": ["United Kingdom"]})
+    dach = make_posting(location_text="Remote, DACH", canton=None, remote=True)
+    assert filter_postings([dach], uk_only)[0] == []
+    assert filter_postings([dach], _REMOTE_CH_CONSTRAINTS)[0] == [dach]
+
+
+def test_a_region_matches_whole_words_only():
+    # "eu" inside a town name is not the EU; Neuchâtel is not in the canton list.
+    posting = make_posting(location_text="Neuchâtel", canton=None, remote=True)
+    kept, _ = filter_postings([posting], _REMOTE_CH_UK_CONSTRAINTS)
+    assert kept == []
+
+
+def test_a_remote_role_in_another_region_still_fails():
+    posting = make_posting(location_text="Remote - North America", canton=None, remote=True)
+    kept, _ = filter_postings([posting], _REMOTE_CH_UK_CONSTRAINTS)
+    assert kept == []
+
+
+def test_a_region_names_no_place():
+    for line in ["Europe", "Remote - EMEA", "EU, Remote", "Fully remote within Europe"]:
+        assert not names_a_place(line, _REMOTE_CH_UK_CONSTRAINTS), line
+
+
+def test_could_pass_location_keeps_a_region_with_remote_unknown():
+    # The gap-fill may still read "fully remote" off the description.
+    posting = make_posting(location_text="Europe", canton=None, remote=None)
+    assert could_pass_location(posting, _REMOTE_CH_UK_CONSTRAINTS)
 
 
 def test_failed_values_carry_the_fields_behind_each_failed_check():

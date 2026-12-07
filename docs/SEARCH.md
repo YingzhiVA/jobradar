@@ -30,7 +30,11 @@ rank, write up, report. This page covers how to steer it and what it does.
    the whole canton. Do not also set `allowed_countries: ["Switzerland"]`
    alongside it: the checks are OR'd, so the country match would let every
    Swiss posting through regardless of canton. `remote_countries` is the
-   narrow way to accept remote roles scoped to a country.
+   narrow way to accept remote roles scoped to a country. A remote role open
+   across a region that includes one of those countries counts too:
+   "Europe", "EMEA", "EU" and "EEA" for any European country (Switzerland and
+   the UK included, though neither is in the EU), "DACH" for Germany, Austria
+   and Switzerland.
 3. **`config/search.yaml`** — how the search is steered. Every key is
    optional and ships at its default, so the file doubles as its own
    documentation:
@@ -124,7 +128,10 @@ HH:MM" section to that day's report rather than replacing it, since the first
 run's matches are already marked seen and would not come back. Each match
 says where it was found: one of your boards, or the web search, which is
 driven by your profile rather than by `companies.yaml` and so can surface
-companies you never listed. Postings that were fully processed but didn't make
+companies you never listed. A web search hit on an Ashby, Lever or Greenhouse
+posting is read back from that company's board, so it is filtered and scored
+on the posting's own location, remote flag and full text rather than on the
+search snippet. Postings that were fully processed but didn't make
 the daily selection are left unmarked if they cleared both scoring floors —
 they'll resurface on a future run rather than being permanently dismissed.
 So is a posting the scorer never returned a verdict on (a timeout, an API

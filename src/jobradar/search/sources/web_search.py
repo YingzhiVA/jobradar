@@ -27,9 +27,11 @@ import anthropic
 from pydantic import BaseModel, ValidationError
 
 from ..liveness import filter_live
+from .ats_lookup import from_board, read_from_boards
 from ...llm import model_for, web_search_tool_type
 from .base import (
     LIVENESS_CONFIRMED,
+    LIVENESS_LISTED,
     LIVENESS_UNVERIFIED,
     FetchResult,
     RawPosting,
@@ -566,10 +568,18 @@ class WebSearchSource:
         # failure mode). Kept links carry whether the check actually confirmed
         # them — an unverified one survives, but is counted and reported apart
         # from a confirmed one rather than folded into a single "live" number.
-        kept, dead = filter_live(direct)
+        #
+        # A lead on an ATS board we can read is first read back from that board
+        # (ats_lookup): the snippet rarely carries the location or the remote
+        # flag, and the board does. A lead the board lists needs no probe: the
+        # board listing it is the evidence it is open (LIVENESS_LISTED).
+        direct, board_read = read_from_boards(direct)
+        probed, dead = filter_live([p for p in direct if not from_board(p)])
+        alive = {id(p) for p in probed}
+        kept = [p for p in direct if from_board(p) or id(p) in alive]
         for p in dead:
             logger.info("web_search dropped dead link: %s — %s", p.title, p.url)
-        confirmed = [p for p in kept if p.liveness == LIVENESS_CONFIRMED]
+        confirmed = [p for p in kept if p.liveness in (LIVENESS_CONFIRMED, LIVENESS_LISTED)]
         unverified = [p for p in kept if p.liveness == LIVENESS_UNVERIFIED]
         for p in unverified:
             logger.info("web_search kept unverified link: %s — %s", p.title, p.url)
@@ -581,6 +591,8 @@ class WebSearchSource:
         detail = f"{searches} searches, {len(raw)} found, {len(confirmed)} live"
         if unverified:
             detail += f", {len(unverified)} unverified"
+        if board_read:
+            detail += f", {board_read} read from their ATS board"
         if aggregators:
             detail += f", {len(aggregators)} aggregator dropped"
         if listing:
@@ -602,5 +614,6 @@ class WebSearchSource:
             "ungrounded_dropped": len(ungrounded),
             "grounding_checked": bool(grounded_urls),
             "dead_dropped": len(dead),
+            "board_read": board_read,
         }
         return FetchResult(self.name, kept, ok=ok, detail=detail, meta=meta)
