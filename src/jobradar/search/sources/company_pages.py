@@ -2074,6 +2074,15 @@ def _breezy_locations(job: dict) -> list[dict]:
     return [loc for loc in job.get("locations") or [job.get("location")] if loc]
 
 
+def _breezy_part(value) -> str | None:
+    # A location's state or country is normally {"id": "ZH", "name": "Zürich"},
+    # but Breezy sometimes stores the bare code instead ("state": "ZH", seen on
+    # a Verity posting in Dec 2026). Take either.
+    if isinstance(value, dict):
+        return value.get("name") or value.get("id")
+    return value or None
+
+
 def _breezy_location(job: dict) -> str | None:
     # Each Breezy location is structured city / state / country, plus
     # is_remote. Spell each one out ("Zurich, Switzerland") and join several
@@ -2084,8 +2093,8 @@ def _breezy_location(job: dict) -> str | None:
     for loc in _breezy_locations(job):
         parts = [
             loc.get("city"),
-            (loc.get("state") or {}).get("name"),
-            (loc.get("country") or {}).get("name"),
+            _breezy_part(loc.get("state")),
+            _breezy_part(loc.get("country")),
         ]
         if loc.get("is_remote"):
             parts.append("Remote")
@@ -2837,6 +2846,12 @@ class CompanyPagesSource:
         # The hosts that challenged them: run health names a refusal by host,
         # and leaves the ones the report already tells out of the email.
         challenged_hosts: list[str] = []
+        # Boards whose connector raised something no board failure should: a
+        # parsing bug on a shape the connector didn't expect, like Verity's
+        # bare "ZH" state on 2026-12-08, which took every board down with it.
+        # Skipped like any unread board, but named with the error, since a
+        # code fault won't clear on the next run the way a flaky board does.
+        connector_errors: dict[str, str] = {}
         # Per-company raw posting count (0 when skipped, raised, or genuinely
         # empty). Carried in meta so it lands in runs.jsonl, giving the monthly
         # health check a per-company liveness history — a board silently going
@@ -2897,6 +2912,18 @@ class CompanyPagesSource:
                     skipped.append(name)
                     company_counts[name] = 0
                     continue
+                except Exception as exc:  # noqa: BLE001 - one board's fault shouldn't cost the rest
+                    # ERROR with the traceback: this is a fault to fix, and run
+                    # health flags (and emails) it the first run it appears.
+                    logger.error(
+                        "Skipping %s (%s): the connector failed: %s: %s",
+                        name, ats, type(exc).__name__, exc,
+                        exc_info=True,
+                    )
+                    connector_errors[name] = f"{type(exc).__name__}: {exc}"
+                    skipped.append(name)
+                    company_counts[name] = 0
+                    continue
                 postings.extend(found)
                 company_counts[name] = len(found)
                 listing_only = sum(1 for p in found if p.raw.get(LISTING_ONLY))
@@ -2913,6 +2940,8 @@ class CompanyPagesSource:
         )
         if challenged:
             detail += f"; blocked by a Cloudflare bot challenge: {', '.join(challenged)}"
+        if connector_errors:
+            detail += f"; connector failed: {', '.join(connector_errors)}"
         # A flaky board or two doesn't invalidate the source, but a large share
         # failing does: the result is then materially incomplete, and reporting
         # ok would pass it off as a quiet day. This used to degrade only when
@@ -2934,6 +2963,8 @@ class CompanyPagesSource:
                 "listing_only": listing_only_total,
                 "bot_challenged": challenged,
                 "bot_challenged_hosts": challenged_hosts,
+                # Board name -> the exception its connector raised.
+                "connector_errors": connector_errors,
                 # Every board skipped, for whatever reason: the report says
                 # how many boards went unread when that degrades the run.
                 "skipped": skipped,
