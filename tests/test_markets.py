@@ -4,7 +4,7 @@ import pytest
 
 from jobradar import config as config_mod
 from jobradar.config import ConfigError, SearchSettings, load_search_settings
-from jobradar.markets import CH, COUNTRY_ALIASES, DEFAULT_MARKET, MARKETS
+from jobradar.markets import CH, COUNTRY_ALIASES, DEFAULT_MARKET, MARKETS, region_pattern
 
 from .test_config import write_config
 
@@ -102,3 +102,21 @@ def test_rav_is_refused_in_a_market_without_it(monkeypatch):
 
 def test_describe_names_the_market():
     assert "market:            ch (Switzerland)" in SearchSettings().describe()
+
+
+def test_region_pattern_covers_switzerland_in_any_spelling():
+    for configured in ["Switzerland", "switzerland", "Schweiz"]:
+        pattern = region_pattern([configured])
+        assert pattern and pattern.search("remote - europe"), configured
+        assert pattern.search("dach"), configured
+
+
+def test_region_pattern_dach_is_not_the_uk():
+    pattern = region_pattern(["United Kingdom"])
+    assert pattern.search("emea")
+    assert not pattern.search("dach")
+
+
+def test_region_pattern_none_outside_every_region():
+    assert region_pattern(["United States"]) is None
+    assert region_pattern([]) is None

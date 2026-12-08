@@ -566,7 +566,7 @@ async function stepConstraints(box, done) {
       remoteChoice("none", "Only jobs in the regions above"),
       remoteChoice("countries", "Also fully remote jobs based in these countries:"),
       h("div", { class: "indent" }, countries,
-        h("span", { class: "hint" }, "Separate several with commas. Read off the job’s location line, not its description. A remote job that still names a town has to be in one of your regions.")),
+        h("span", { class: "hint" }, "Separate several with commas. Read off the job’s location line, not its description. A job open across a region that includes one of them (“Europe”, “EMEA”, “DACH”) counts too. A remote job that still names a town has to be in one of your regions.")),
       remoteChoice("anywhere", "Also fully remote jobs anywhere in the world"),
       h("span", { class: "hint indent" }, "Every job marked remote passes, wherever it is based or whatever town it names: a remote US role included, which you may not be allowed to work from here.")),
     h("div", { class: "card" },

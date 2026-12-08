@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from ..markets import CH, COUNTRY_ALIASES, Market
+from ..markets import CH, COUNTRY_ALIASES, Market, region_pattern
 from ..models import Constraints, Posting
 
 # Where in the pipeline a posting fell out, before it could be scored. The first
@@ -80,13 +80,26 @@ _WORK_MODE_WORDS = re.compile(
 )
 
 
+def _country_variants(constraints: Constraints) -> list[str]:
+    """Every spelling of every remote country, lower case. COUNTRY_ALIASES: a
+    board writing "Schweiz" still matches "Switzerland"; a country no market
+    knows is matched by its configured name alone."""
+    return [
+        variant
+        for country in constraints.remote_countries
+        for variant in COUNTRY_ALIASES.get(country.strip().lower(), (country.strip().lower(),))
+    ]
+
+
 def names_a_place(location_text: str | None, constraints: Constraints) -> bool:
     """Whether a location line names something finer than a remote country.
 
     "Switzerland", "Schweiz, Remote" and "Remote - Switzerland" name no place:
     there is no office, so a commute radius means nothing and remote_countries
     is the right test. "Chiasso, TI, Switzerland" names a place, so the canton
-    is resolvable and the canton list has to decide, remote or not.
+    is resolvable and the canton list has to decide, remote or not. A region
+    that covers one of the countries ("Europe", "Remote - EMEA") names no place
+    either; see markets.REMOTE_REGIONS.
 
     A line lists several locations as ";"-separated segments; it counts as
     country-level if ANY segment is, since the posting then genuinely offers the
@@ -94,19 +107,18 @@ def names_a_place(location_text: str | None, constraints: Constraints) -> bool:
     """
     if not location_text or not constraints.remote_countries:
         return bool(location_text)
-    # COUNTRY_ALIASES: a board writing "Schweiz" still matches "Switzerland";
-    # a country no market knows is matched by its configured name alone.
-    variants = [
-        variant
-        for country in constraints.remote_countries
-        for variant in COUNTRY_ALIASES.get(country.strip().lower(), (country.strip().lower(),))
-    ]
+    variants = _country_variants(constraints)
+    region = region_pattern(constraints.remote_countries)
     for segment in location_text.lower().split(";"):
-        if not any(variant in segment for variant in variants):
+        in_country = any(variant in segment for variant in variants)
+        in_region = bool(region and region.search(segment))
+        if not (in_country or in_region):
             continue
         rest = segment
         for variant in variants:
             rest = rest.replace(variant, " ")
+        if region:
+            rest = region.sub(" ", rest)
         rest = _WORK_MODE_WORDS.sub(" ", rest)
         if not re.sub(r"[\W\d_]+", "", rest):
             return False
@@ -142,12 +154,18 @@ def remote_country_ok(posting: Posting, constraints: Constraints) -> bool:
     location = (posting.location_text or "").lower()
     if not location.strip():
         return False  # can't place it — treated as no match, like every other location check
-    for country in constraints.remote_countries:
-        key = country.strip().lower()
-        for variant in COUNTRY_ALIASES.get(key, (key,)):
-            if variant in location:
-                return True
-    return False
+    if any(variant in location for variant in _country_variants(constraints)):
+        return True
+    # A remote role open across a region that covers one of the countries:
+    # "Europe" admits someone based in Switzerland (markets.REMOTE_REGIONS).
+    return names_region(location, constraints)
+
+
+def names_region(location_text: str | None, constraints: Constraints) -> bool:
+    """Whether the location line names a region (markets.REMOTE_REGIONS) that
+    covers one of constraints.remote_countries."""
+    region = region_pattern(constraints.remote_countries)
+    return bool(region and location_text and region.search(location_text.lower()))
 
 
 def _location_ok(posting: Posting, constraints: Constraints) -> bool:
@@ -174,13 +192,19 @@ def could_pass_location(
     postings (e.g. a Databricks role in San Francisco) that would be dropped on
     location regardless. Conservative — returns True whenever in doubt.
 
-    Canton resolution is the *only* location-relevant thing the LLM adds, so a
-    posting that already fails _location_ok can only be rescued if (a) cantons
-    are configured and (b) it might actually be in the market's country: its
-    location or description names the country in any of its spellings, even
-    though its town isn't one market.region_by_city knows.
+    The LLM adds two location-relevant things. It settles the remote flag, which
+    rescues a line naming a region that covers a remote country ("Europe") but
+    not saying whether the role is remote. And it resolves cantons, which can
+    only rescue a posting if (a) cantons are configured and (b) it might
+    actually be in the market's country: its location or description names the
+    country in any of its spellings, even though its town isn't one
+    market.region_by_city knows.
     """
     if _location_ok(posting, constraints):
+        return True
+    # A line like "Europe" with the remote flag still unknown: the gap-fill can
+    # settle remote from the description, and remote_country_ok then passes it.
+    if names_region(posting.location_text, constraints):
         return True
     if not constraints.allowed_cantons:
         return False  # no canton list → LLM canton resolution can't help

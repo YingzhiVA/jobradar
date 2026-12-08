@@ -53,7 +53,10 @@ locations:
   #
   # The country is read off the location line only, never the description, so
   # a remote US role whose blurb mentions a Swiss head office won't sneak in.
-  # "Schweiz"/"Suisse"/"Svizzera" count as Switzerland.
+  # "Schweiz"/"Suisse"/"Svizzera" count as Switzerland. A region that covers
+  # one of these countries counts as well: "Europe", "EMEA", "EU" or "EEA" for
+  # any European country (Switzerland and the UK included), "DACH" for
+  # Germany, Austria and Switzerland.
   remote_countries:
     - "Switzerland"
 

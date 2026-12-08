@@ -41,7 +41,7 @@ from .filters import (
     could_pass_location,
     filter_postings,
 )
-from ..markets import CH, Market
+from ..markets import CH, Market, region_pattern
 from ..matching import build_profile_block, load_profile, score_postings
 from ..models import Constraints
 from .normalize import fill_gaps, heuristic_normalize
@@ -145,6 +145,15 @@ def _build_location_desc(constraints: Constraints, market: Market = CH) -> str:
             "; fully-remote roles are also acceptable when the role is based in "
             + ", ".join(constraints.remote_countries)
         )
+        # filters.remote_country_ok passes a remote role open across a region
+        # that covers one of those countries; without saying so the scout
+        # reads "Remote (Europe)" as "somewhere else" and leaves it out.
+        if region_pattern(constraints.remote_countries):
+            location += (
+                ", or open to candidates anywhere in a wider region that includes "
+                + ("it" if len(constraints.remote_countries) == 1 else "them")
+                + " (e.g. remote in Europe or EMEA)"
+            )
     return location
 
 

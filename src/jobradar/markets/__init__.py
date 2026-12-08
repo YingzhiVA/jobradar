@@ -94,4 +94,59 @@ COUNTRY_ALIASES: dict[str, tuple[str, ...]] = {
     m.country.lower(): m.country_aliases for m in MARKETS.values()
 }
 
-__all__ = ["CH", "COUNTRY_ALIASES", "DEFAULT_MARKET", "MARKETS", "Market"]
+# Every country of Europe, in lower case, as remote_countries may name it: the
+# English name plus the short forms people type ("UK").
+_EUROPE = frozenset(
+    {
+        "albania", "andorra", "austria", "belarus", "belgium",
+        "bosnia and herzegovina", "bulgaria", "croatia", "cyprus", "czechia",
+        "czech republic", "denmark", "estonia", "finland", "france", "germany",
+        "greece", "hungary", "iceland", "ireland", "italy", "kosovo", "latvia",
+        "liechtenstein", "lithuania", "luxembourg", "malta", "moldova", "monaco",
+        "montenegro", "netherlands", "north macedonia", "norway", "poland",
+        "portugal", "romania", "san marino", "serbia", "slovakia", "slovenia",
+        "spain", "sweden", "switzerland", "ukraine", "united kingdom", "uk",
+        "great britain", "britain", "england", "scotland", "wales",
+        "northern ireland",
+    }
+)
+
+# Regions a remote posting's location line names instead of a country, as a
+# regular expression over the lower-cased line -> the countries it is taken to
+# cover. Fundamental's "Product Manager - Data Science" (2026-12-07) is remote
+# with the location "Europe" and nothing else; with only country names to
+# match, remote_countries: ["Switzerland"] could never pass it.
+#
+# Leans to recall on purpose: "EU" and "EEA" cover Switzerland and the UK
+# although neither is a member, because a location line uses them loosely for
+# "Europe", and a remote role the employer can't actually staff from Zurich is
+# for the scorer and the application to find out, not a reason to drop it
+# unread. "EMEA" is taken as its European part, the only part any market
+# needs so far. Matched as whole words, so "eu" never fires inside a town name.
+REMOTE_REGIONS: dict[str, frozenset[str]] = {
+    r"europe|european|europa|emea|eu|european union|eea|european economic area": _EUROPE,
+    r"dach": frozenset({"germany", "austria", "switzerland"}),
+}
+
+
+def region_pattern(countries: list[str]) -> re.Pattern | None:
+    """A whole-word pattern for every region in REMOTE_REGIONS that covers one
+    of `countries` (any spelling COUNTRY_ALIASES knows), or None when none does.
+    """
+    wanted = set()
+    for country in countries:
+        key = country.strip().lower()
+        wanted.add(key)
+        wanted.update(
+            english for english, aliases in COUNTRY_ALIASES.items() if key in aliases
+        )
+    names = [names for names, covered in REMOTE_REGIONS.items() if wanted & covered]
+    if not names:
+        return None
+    return re.compile(rf"\b(?:{'|'.join(names)})\b")
+
+
+__all__ = [
+    "CH", "COUNTRY_ALIASES", "DEFAULT_MARKET", "MARKETS", "Market", "REMOTE_REGIONS",
+    "region_pattern",
+]
