@@ -1713,7 +1713,11 @@ _PROSPECTIVE_CARD_TITLE_RE = re.compile(r"<h2>(.*?)</h2>", re.S)
 _PROSPECTIVE_CARD_EMPLOYER_RE = re.compile(r"</h2>\s*<span>(.*?)</span>", re.S)
 _PROSPECTIVE_CARD_ICON_RE = re.compile(r'<div id="placeicon">.*?</div>', re.S)
 _PROSPECTIVE_CARD_PLACE_RE = re.compile(r'<div class="jobArbeitsOrt">(.*?)</div>', re.S)
-_LD_JSON_RE = re.compile(r'<script type="application/ld\+json">(.*?)</script>', re.S)
+# Any script tag typed JSON-LD, whatever else it carries: Vontobel's are
+# `<script id="schema-job" type="application/ld+json">`.
+_LD_JSON_RE = re.compile(
+    r"""<script\b[^>]*\btype=["']application/ld\+json["'][^>]*>(.*?)</script>""", re.S
+)
 
 
 def _prospective_items(page_html: str) -> list[dict]:
@@ -2618,6 +2622,125 @@ def _fetch_dynatrace(
     return postings
 
 
+# --- Vontobel -----------------------------------------------------------------
+
+# vontobel.com lists the bank's openings itself; Workday only takes the
+# application, and its job site has answered with Cloudflare's bot check on
+# most runs since 2026-11-16. The open-positions page is rendered on the
+# server, every posting in one page as a card: a link to the posting's own
+# page on vontobel.com, the title, its age, the department and the city.
+# Each posting's page shows the ad in three marked blocks, `<div data-id=
+# "<n>-job-teaser">`, then -job-challenge (the role) and -job-qualifications
+# (requirements and offer), and carries a schema.org JobPosting with a
+# street address and the posting date. The JobPosting's description is the
+# teaser alone, a fifth of the ad or less, so the blocks are read instead and
+# it is only the fallback. robots.txt disallows only site settings and build
+# files.
+# Verified 2026-12-08: 36 postings, about 25 in Zurich, the rest in Lugano,
+# Basel, Germany and Miami, on one page with no paging.
+#
+# The JobPosting's validThrough can be weeks past on a posting the page
+# still lists; it's left out, the listing being the authority.
+
+_VONTOBEL_PATH = "en-ch/about-vontobel/careers/open-positions"
+_VONTOBEL_CARD_RE = re.compile(
+    r'<a\s[^>]*href="(/' + re.escape(_VONTOBEL_PATH) + r'/(\d+)-[^"]*)"[^>]*>(.*?)</a>', re.DOTALL
+)
+_VONTOBEL_FIELD_RE = re.compile(r"<p[^>]*>(.*?)</p>", re.DOTALL)
+# An ad block holds only text markup (p, ul, li, b), no nested div, so its
+# first closing div ends it.
+_VONTOBEL_AD_RE = re.compile(r'<div data-id="\d+-job-[a-z-]+"[^>]*>(.*?)</div>', re.DOTALL)
+
+
+def _vontobel_cards(page_html: str) -> list[dict]:
+    """The open-positions page's cards, as {id, path, title, department, city}.
+    A card's paragraphs are title, age ("2 days ago"), department and city."""
+    cards: dict[str, dict] = {}
+    for path, job_id, body in _VONTOBEL_CARD_RE.findall(page_html):
+        fields = [
+            html.unescape(re.sub(r"<[^>]+>", "", f)).strip()
+            for f in _VONTOBEL_FIELD_RE.findall(body)
+        ]
+        fields = [f for f in fields if f]
+        if not fields:
+            continue
+        cards.setdefault(job_id, {
+            "id": job_id,
+            "path": path,
+            "title": fields[0],
+            "department": fields[-2] if len(fields) >= 4 else None,
+            "city": fields[-1] if len(fields) >= 2 else None,
+        })
+    return list(cards.values())
+
+
+def _vontobel_location(city: str | None, posting: dict) -> str | None:
+    """The card's city with the JobPosting's country: "Lugano, Switzerland",
+    since a city on its own doesn't always resolve to a canton. A foreign
+    country stays a code ("Düsseldorf, DE"); the location gate drops it either
+    way. Switzerland is named from the CH market whatever market runs: the
+    board is a Swiss bank's, and its other countries are left as codes."""
+    address = ((posting.get("jobLocation") or {}).get("address")) or {}
+    city = city or address.get("addressLocality")
+    code = address.get("addressCountry")
+    if isinstance(code, dict):
+        code = code.get("name")
+    country = CH.country if code == CH.country_code else code
+    return ", ".join(p for p in (city, country) if p) or None
+
+
+def _fetch_vontobel(
+    company_name: str,
+    slug: str,
+    client: httpx.Client,
+    known: KnownPostings = _NOTHING_KNOWN,
+) -> list[RawPosting]:
+    # The slug is the site's host: "www.vontobel.com".
+    host = slug.strip().strip("/")
+    if not host or "/" in host or ":" in host:
+        raise ValueError(f"Vontobel slug must be the site's host, got {slug!r}")
+    resp = client.get(f"https://{host}/{_VONTOBEL_PATH}/")
+    resp.raise_for_status()
+    cards = _vontobel_cards(resp.text)
+    if not cards:
+        # A bank this size always has openings: no cards means the page's
+        # markup changed, which should read as a failed board, not a quiet one.
+        raise ValueError("Vontobel's open-positions page has no job cards; check its layout")
+    postings: list[RawPosting] = []
+    for card in cards:
+        url = f"https://{host}{card['path']}"
+        if known.exact(url):
+            postings.append(_listing_only("vontobel", url, card["title"], company_name, card["city"]))
+            continue
+        try:
+            page = client.get(url)
+            page.raise_for_status()
+        except httpx.HTTPError as exc:
+            _raise_if_challenged(exc)
+            # Closed between the listing call and this one.
+            logger.info("Skipping unavailable %s posting %s: %s", company_name, url, exc)
+            continue
+        posting = _job_posting_ld(page.text) or {}
+        ad = "\n".join(_VONTOBEL_AD_RE.findall(page.text)) or posting.get("description") or ""
+        postings.append(
+            RawPosting(
+                source="vontobel",
+                url=url,
+                title=card["title"] or posting.get("title", ""),
+                company=company_name,
+                description=strip_html(ad),
+                location=_vontobel_location(card["city"], posting),
+                raw={
+                    "id": card["id"],
+                    "department": card["department"],
+                    "employment_type": posting.get("employmentType"),
+                    "date_posted": posting.get("datePosted"),
+                },
+            )
+        )
+    return postings
+
+
 # --- Oracle Recruiting Cloud (ELCA) -------------------------------------------
 
 
@@ -2758,6 +2881,7 @@ _FETCHERS = {
     "phenom": _fetch_phenom,
     "novartis": _fetch_novartis,
     "dynatrace": _fetch_dynatrace,
+    "vontobel": _fetch_vontobel,
 }
 
 
@@ -2768,7 +2892,7 @@ _SKIPS_KNOWN = frozenset(
     {
         "smartrecruiters", "workday", "bamboohr", "join", "avature",
         "successfactors", "brassring", "prospective", "onlyfy", "breezy",
-        "eightfold", "oracle", "personio", "phenom", "novartis",
+        "eightfold", "oracle", "personio", "phenom", "novartis", "vontobel",
     }
 )
 

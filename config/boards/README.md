@@ -41,7 +41,8 @@ name: how the company appears in reports
 ats:  greenhouse | lever | ashby | smartrecruiters | personio | recruitee |
       workable | teamtailor | workday | join | bamboohr | avature |
       successfactors | icims | brassring | prospective | google | onlyfy |
-      breezy | eightfold | oracle | phenom | novartis | dynatrace
+      breezy | eightfold | oracle | phenom | novartis | dynatrace |
+      vontobel
 slug: the board token used in that ATS's public job-board URL, e.g.
   greenhouse: https://boards-api.greenhouse.io/v1/boards/<slug>/jobs
   lever:      https://api.lever.co/v0/postings/<slug>
@@ -155,6 +156,11 @@ dynatrace:      slug is "www.dynatrace.com". A connector for one employer:
                 dynatrace.com's own job search, filtered to the market's
                 country in one call that carries every ad. A remote role
                 is placed by its country, not the city it names.
+vontobel:       slug is "www.vontobel.com". A connector for one employer:
+                vontobel.com's own open-positions page, every posting on
+                one page, with each new posting's page read for its ad.
+                Postings in every country come back; the location gate
+                keeps the market's.
 oracle:         slug is "host:site", read off the Oracle Recruiting Cloud
                 careers URL: https://iaaras.fa.ocs.oraclecloud.com/hcmUI/
                 CandidateExperience/en/sites/CX_1/jobs gives

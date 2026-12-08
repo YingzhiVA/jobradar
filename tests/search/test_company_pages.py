@@ -37,6 +37,7 @@ from jobradar.search.sources.company_pages import (
     _fetch_phenom,
     _fetch_novartis,
     _fetch_dynatrace,
+    _fetch_vontobel,
     _raise_if_challenged,
     LISTING_ROWS_ONLY,
 )
@@ -3607,3 +3608,152 @@ def test_dynatrace_bern_posting_passes_a_zurich_commute_only_when_remote(flex, p
     result = evaluate(heuristic_normalize(raw), constraints)
 
     assert result.passed is passes
+
+
+# --- Vontobel -----------------------------------------------------------------
+
+_VONTOBEL_LIST_URL = "https://www.vontobel.com/en-ch/about-vontobel/careers/open-positions/"
+
+
+def _vontobel_card(job_id, title, department, city):
+    # The page's markup, trimmed of classes and its clock icon.
+    slug = title.lower().replace(" ", "-")
+    return (
+        f'<a title="{title}" data-trackingid="x" '
+        f'href="/en-ch/about-vontobel/careers/open-positions/{job_id}-{slug}/">'
+        f"<div><div><p>{title}</p><div><svg><path d='M16'></path></svg><p>6 days ago</p></div></div>"
+        f"<div><p>{department}<!-- --> </p><p>{city}</p></div></div></a>"
+    )
+
+
+def _vontobel_url(job_id, title):
+    return f"{_VONTOBEL_LIST_URL}{job_id}-{title.lower().replace(' ', '-')}/"
+
+
+def _vontobel_page(title, description, city, country, blocks=None):
+    """A posting's page: the ad in its marked blocks (by default the
+    description as the teaser plus two more), and a JobPosting whose
+    description is the teaser alone, as on the live site."""
+    if blocks is None:
+        blocks = [description, "<p><b>What would your role be?</b></p><ul><li><p>Advise</p></li></ul>",
+                  "<p><b>What are we looking for?</b></p><ul><li><p>Italian</p></li></ul>"]
+    names = ["teaser", "challenge", "qualifications"]
+    ad = "".join(
+        f'<div data-id="50887-job-{name}" class="c_text.regular [&_a]:bg-c_x">{block}</div>'
+        for name, block in zip(names, blocks)
+    )
+    posting = {
+        "@context": "https://schema.org", "@type": "JobPosting", "title": title,
+        "description": description, "datePosted": "2026-09-21T06:00:04+00:00",
+        # Weeks past on a posting the page still lists, as seen live.
+        "validThrough": "2026-11-21T06:00:04+00:00", "employmentType": "FULL_TIME",
+        "jobLocation": {"@type": "Place", "address": {
+            "@type": "PostalAddress", "streetAddress": "Bleicherweg 21",
+            "postalCode": "8022", "addressLocality": city, "addressCountry": country}},
+    }
+    return (
+        f"<main><h1>{title}</h1><div><div>{ad}</div></div></main>"
+        # Typed tags with an id ahead of the type, as on the live site.
+        '<script id="schema-breadcrumbs" type="application/ld+json">{"@type": "BreadcrumbList"}</script>'
+        f'<script id="schema-job" type="application/ld+json">{json.dumps(posting)}</script>'
+    )
+
+
+class _VontobelClient:
+    """Fake serving the open-positions page and canned posting pages; a
+    posting missing from `pages` answers 404, as a closed one does."""
+
+    def __init__(self, listing_html, pages):
+        self._listing = listing_html
+        self._pages = pages
+        self.calls: list[str] = []
+
+    def get(self, url):
+        self.calls.append(url)
+        if url == _VONTOBEL_LIST_URL:
+            return _HtmlResp(self._listing)
+        page = self._pages.get(url)
+        return _HtmlResp(page or "", status=200 if page is not None else 404)
+
+
+def test_vontobel_reads_the_cards_and_each_postings_page():
+    listing = "<main>" + "".join([
+        _vontobel_card("9672", "Graphic Designer", "Strategy, Communications &amp; Brand", "Zürich"),
+        _vontobel_card("9500", "Relationship Manager", "Wealth Management", "Lugano"),
+        _vontobel_card("9400", "Analyst", "Asset Management", "Düsseldorf"),
+    ]) + "</main>"
+    pages = {
+        _vontobel_url("9672", "Graphic Designer"): _vontobel_page(
+            "Graphic Designer", "<p>Design &amp; brand</p>", "Zurich", "CH"),
+        _vontobel_url("9500", "Relationship Manager"): _vontobel_page(
+            "Relationship Manager", "<p>Clients</p>", "Lugano", "CH"),
+        _vontobel_url("9400", "Analyst"): _vontobel_page(
+            "Analyst", "<p>Funds</p>", "Düsseldorf", "DE"),
+    }
+    client = _VontobelClient(listing, pages)
+
+    postings = _fetch_vontobel("Vontobel", "www.vontobel.com", client)
+
+    assert [p.title for p in postings] == ["Graphic Designer", "Relationship Manager", "Analyst"]
+    p = postings[0]
+    assert p.source == "vontobel"
+    assert p.url == _vontobel_url("9672", "Graphic Designer")
+    assert p.company == "Vontobel"
+    # all three ad blocks, not the JobPosting's teaser alone
+    assert p.description.startswith("Design & brand")
+    assert "What would your role be?" in p.description
+    assert p.description.endswith("Italian")
+    # the card's city, with the country named so the location gate can read it
+    assert p.location == "Zürich, Switzerland"
+    assert p.remote is None
+    assert p.raw["department"] == "Strategy, Communications & Brand"
+    assert p.raw["id"] == "9672"
+    assert p.raw["date_posted"] == "2026-09-21T06:00:04+00:00"
+    assert postings[1].location == "Lugano, Switzerland"
+    assert postings[2].location == "Düsseldorf, DE"
+    assert client.calls == [_VONTOBEL_LIST_URL, *pages]
+
+
+def test_vontobel_skips_the_page_of_a_known_posting():
+    seen = _vontobel_url("1", "Seen Role")
+    listing = _vontobel_card("1", "Seen Role", "IT", "Zürich") + _vontobel_card("2", "New Role", "IT", "Basel")
+    new = _vontobel_url("2", "New Role")
+    client = _VontobelClient(listing, {new: _vontobel_page("New Role", "x", "Basel", "CH")})
+
+    postings = _fetch_vontobel("Vontobel", "www.vontobel.com", client, known=KnownPostings([seen]))
+
+    assert seen not in client.calls
+    assert postings[0].raw.get(LISTING_ONLY) is True
+    assert (postings[0].title, postings[0].location) == ("Seen Role", "Zürich")
+    assert postings[1].location == "Basel, Switzerland"
+
+
+def test_vontobel_skips_a_posting_closed_since_the_listing():
+    listing = _vontobel_card("1", "Gone", "IT", "Zürich") + _vontobel_card("2", "Open", "IT", "Zürich")
+    client = _VontobelClient(listing, {_vontobel_url("2", "Open"): _vontobel_page("Open", "x", "Zurich", "CH")})
+
+    postings = _fetch_vontobel("Vontobel", "www.vontobel.com", client)
+
+    assert [p.title for p in postings] == ["Open"]
+
+
+def test_vontobel_falls_back_to_the_job_postings_description():
+    listing = _vontobel_card("1", "Analyst", "IT", "Zürich")
+    url = _vontobel_url("1", "Analyst")
+    client = _VontobelClient(listing, {url: _vontobel_page("Analyst", "<p>Teaser only</p>", "Zurich", "CH", blocks=[])})
+
+    (posting,) = _fetch_vontobel("Vontobel", "www.vontobel.com", client)
+
+    assert posting.description == "Teaser only"
+
+
+def test_vontobel_page_without_cards_is_a_failed_board():
+    # A changed layout must not read as a bank with no openings.
+    client = _VontobelClient("<main><h1>Open positions</h1></main>", {})
+    with pytest.raises(ValueError, match="no job cards"):
+        _fetch_vontobel("Vontobel", "www.vontobel.com", client)
+
+
+def test_vontobel_rejects_a_slug_that_is_not_a_host():
+    with pytest.raises(ValueError, match="site's host"):
+        _fetch_vontobel("Vontobel", "www.vontobel.com/en-ch", _VontobelClient("", {}))
