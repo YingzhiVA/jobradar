@@ -171,14 +171,15 @@ boards:
   - name: Julius Baer
     ats: workday
     slug: juliusbaer:wd3:External
-  # Zurich-based wealth and asset manager. A Workday board with Swiss, German
-  # and a few US/Asian postings; its country facet is named `Location`, which
-  # the connector doesn't read as one, so it fetches the whole board (~45
-  # postings) and the location gate trims. Locations read "Zürich /
-  # Bleicherweg 21" (city / office address).
+  # Zurich-based wealth and asset manager. Read from vontobel.com's own
+  # open-positions page, not its Workday board (vontobel:wd3:
+  # Vontobel_External_Career), whose job site has answered with Cloudflare's
+  # bot check on most runs since 2026-11-16; Workday still takes the
+  # applications. 36 postings on 2026-12-08: about 25 in Zurich, the rest in
+  # Lugano, Basel, Germany and Miami, which the location gate drops.
   - name: Vontobel
-    ats: workday
-    slug: vontobel:wd3:Vontobel_External_Career
+    ats: vontobel
+    slug: www.vontobel.com
   # Geneva private bank. Its Workday location facet lists bare cities
   # (Geneva, Zürich, Lausanne, Luxembourg, Bermuda, ...), so the board (~70
   # postings, three quarters of them Geneva) is fetched whole and the
@@ -366,14 +367,16 @@ boards:
   - name: Siemens
     ats: avature
     slug: "jobs.siemens.com:en_US/externaljobs:Switzerland||"
-  # ABB. careers.abb is a Phenom front-end over an open Workday board, as with
-  # Roche and J&J. Scoped to Switzerland by the locationCountry facet (~40
-  # postings): mostly Baden, Dättwil and Untersiggenthal AG, plus Quartino TI
-  # and Morges VD, which the location gate drops. No robotics roles: ABB
-  # Robotics is being sold to SoftBank (closing mid-to-late 2026).
+  # ABB. Read from careers.abb, its Phenom careers site, as with Roche and
+  # Abbott, not from the Workday board behind it (abb:wd3:
+  # External_Career_Page), whose job site has answered with Cloudflare's bot
+  # check on most runs since 2026-11-16. Searched for Switzerland: 48 postings
+  # on 2026-12-08, mostly Baden, Dättwil and Untersiggenthal AG, plus Zurich,
+  # Quartino TI and Morges VD; some list other countries too. No robotics
+  # roles: ABB Robotics is being sold to SoftBank (closing mid-to-late 2026).
   - name: ABB
-    ats: workday
-    slug: abb:wd3:External_Career_Page
+    ats: phenom
+    slug: careers.abb:global/en
   # Hitachi Energy (ex-ABB Power Grids), HQ in Zürich, plants in Lenzburg,
   # Baden, Turgi and Dättwil AG. The board is the whole Hitachi group's
   # (~4000 postings), scoped to Switzerland by the locationCountry facet

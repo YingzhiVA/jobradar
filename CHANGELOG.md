@@ -4,6 +4,21 @@ What changed, newest first. Users run jobradar from a clone, so the practical
 way to get these is `git pull upstream master` (see docs/SETUP.md); the
 version numbers exist to give changes a name.
 
+## 2.9.0 — ABB and Vontobel read from their own careers sites (2026-12-08)
+
+- **ABB is read from careers.abb instead of Workday.** Workday's job sites
+  have answered with a Cloudflare bot check on most runs since 2026-11-16,
+  ABB's among them. careers.abb runs on Phenom, as Roche's and Abbott's
+  sites do, and the existing `phenom` connector reads it: 48 Swiss postings
+  on 2026-12-08, against 49 on the Workday board the last time it answered.
+- **Vontobel is read from vontobel.com instead of Workday.** A new
+  `vontobel` connector reads the bank's own open-positions page, which lists
+  every posting with its department and city (36 on 2026-12-08, about 25 in
+  Zurich), and each new posting's page for the full ad. Applications still
+  go through Workday.
+- If you scan either company, its postings arrive under new links, so the
+  first run after this update treats them as new and scores them once.
+
 ## 2.8.1 — One board's error no longer costs every board (2026-12-08)
 
 - **One board's error no longer costs every board.** Company boards are
