@@ -4,6 +4,23 @@ What changed, newest first. Users run jobradar from a clone, so the practical
 way to get these is `git pull upstream master` (see docs/SETUP.md); the
 version numbers exist to give changes a name.
 
+## 2.8.1 — One board's error no longer costs every board (2026-12-08)
+
+- **One board's error no longer costs every board.** Company boards are
+  read one after another, and only network errors and malformed slugs were
+  caught board by board. Any other error from a connector stopped the whole
+  source: on 2026-12-08 a single Breezy posting took all 66 boards down with
+  it, and the run found 26 postings instead of about 1,800. Such a board is
+  now skipped like any other unread board, and the rest are read. The error
+  is logged with its traceback, run health flags it, and `runs.jsonl` names
+  the board and the error under `connector_errors`. The run is marked
+  degraded only by the usual rule, a quarter of the boards unread, so a
+  fault in a connector that many boards share still shows.
+- **Breezy boards read a state given as a bare code.** Breezy sends a
+  location's state as a name and a code, but one of Verity's postings sent
+  only "ZH", which the connector couldn't read. It now takes either form,
+  for the country as well.
+
 ## 2.8.0 — Remote across Europe, and web search hits read from their board (2026-12-07)
 
 - **A remote role open across Europe counts for your remote countries.**

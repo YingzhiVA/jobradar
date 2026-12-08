@@ -1374,6 +1374,49 @@ def test_company_pages_without_a_challenge_says_nothing_of_cloudflare(monkeypatc
     assert result.meta["bot_challenged"] == []
 
 
+def _faulty(name, slug, client):
+    # A connector bug, not a board failure: Breezy's parser on 2026-12-08.
+    return {}.get("state", "ZH").get("name")
+
+
+def test_company_pages_skips_a_board_whose_connector_raises(monkeypatch, caplog):
+    # Regression: an AttributeError in one connector escaped the board loop
+    # and cost all 66 boards, 1,800 postings, on 2026-12-08.
+    monkeypatch.setitem(_FETCHERS, "fake", _working)
+    monkeypatch.setitem(_FETCHERS, "faulty", _faulty)
+    companies = _companies(working=4, broken=0)
+    companies.insert(2, {"name": "Verity", "ats": "faulty", "slug": "verity-ag"})
+
+    with caplog.at_level(logging.ERROR):
+        result = CompanyPagesSource(companies).fetch()
+
+    # the boards on both sides of it still come through
+    assert [p.company for p in result.postings] == ["Ok0", "Ok1", "Ok2", "Ok3"]
+    assert result.ok is True  # 1 of 5 is under the degraded share
+    assert result.meta["skipped"] == ["Verity"]
+    assert result.meta["company_counts"]["Verity"] == 0
+    assert result.meta["connector_errors"] == {
+        "Verity": "AttributeError: 'str' object has no attribute 'get'"
+    }
+    assert result.detail == "1 of 5 companies skipped: Verity; connector failed: Verity"
+    (record,) = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert record.exc_info is not None  # the traceback reaches the log
+
+
+def test_company_pages_degrades_when_a_shared_connector_breaks(monkeypatch):
+    # A fault in a connector many boards share still degrades the run.
+    monkeypatch.setitem(_FETCHERS, "fake", _working)
+    monkeypatch.setitem(_FETCHERS, "faulty", _faulty)
+    companies = _companies(working=2, broken=0) + [
+        {"name": f"Breezy{i}", "ats": "faulty", "slug": f"b{i}"} for i in range(2)
+    ]
+
+    result = CompanyPagesSource(companies).fetch()
+
+    assert len(result.postings) == 2
+    assert result.ok is False
+
+
 def test_company_pages_degrades_when_every_board_fails():
     result = CompanyPagesSource(_companies(working=0, broken=3)).fetch()
 
@@ -2309,6 +2352,19 @@ def test_breezy_all_remote_posting_is_remote():
     (posting,) = _fetch_breezy("Acme", "acme", client)
     assert posting.remote is True
     assert posting.location == "Zurich, Switzerland, Remote"
+
+
+def test_breezy_takes_a_state_given_as_a_bare_code():
+    """Breezy sometimes stores a location's state as its code ("ZH") instead of
+    {"id", "name"}: that once raised AttributeError and took every board down."""
+    loc = _breezy_loc("Zürich", "Switzerland", "CH")
+    loc["state"] = "ZH"
+    job = _breezy_job("1", "Data Engineer", [loc])
+    client = _BreezyClient([job], {job["url"]: _breezy_page("Data Engineer", "x")})
+
+    (posting,) = _fetch_breezy("Acme", "acme", client)
+
+    assert posting.location == "Zürich, ZH, Switzerland"
 
 
 def test_breezy_reads_a_posting_outside_google_jobs():
