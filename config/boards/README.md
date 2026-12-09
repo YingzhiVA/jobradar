@@ -42,7 +42,7 @@ ats:  greenhouse | lever | ashby | smartrecruiters | personio | recruitee |
       workable | teamtailor | workday | join | bamboohr | avature |
       successfactors | icims | brassring | prospective | google | onlyfy |
       breezy | eightfold | oracle | phenom | novartis | dynatrace |
-      vontobel
+      vontobel | hitachi_energy
 slug: the board token used in that ATS's public job-board URL, e.g.
   greenhouse: https://boards-api.greenhouse.io/v1/boards/<slug>/jobs
   lever:      https://api.lever.co/v0/postings/<slug>
@@ -161,6 +161,10 @@ vontobel:       slug is "www.vontobel.com". A connector for one employer:
                 one page, with each new posting's page read for its ad.
                 Postings in every country come back; the location gate
                 keeps the market's.
+hitachi_energy: slug is "www.hitachienergy.com". A connector for one
+                employer: hitachienergy.com's own job list, filtered to the
+                market's country, with each new posting's page read for its
+                ad.
 oracle:         slug is "host:site", read off the Oracle Recruiting Cloud
                 careers URL: https://iaaras.fa.ocs.oraclecloud.com/hcmUI/
                 CandidateExperience/en/sites/CX_1/jobs gives

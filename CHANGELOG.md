@@ -4,6 +4,18 @@ What changed, newest first. Users run jobradar from a clone, so the practical
 way to get these is `git pull upstream master` (see docs/SETUP.md); the
 version numbers exist to give changes a name.
 
+## 2.10.0 — Hitachi Energy read from its own careers site (2026-12-09)
+
+- **Hitachi Energy is read from hitachienergy.com instead of Workday.**
+  Workday's job sites have answered with a Cloudflare bot check on most
+  runs since 2026-11-16, the Hitachi group's among them. A new
+  `hitachi_energy` connector reads the job list
+  on Hitachi Energy's own site, filtered to your market's country (84 Swiss
+  postings on 2026-12-09, against about 90 on Workday), and each new
+  posting's page for the full ad. Applications still go through Workday.
+- If you scan Hitachi Energy, its postings arrive under new links, so the
+  first run after this update treats them as new and scores them once.
+
 ## 2.9.0 — ABB and Vontobel read from their own careers sites (2026-12-08)
 
 - **ABB is read from careers.abb instead of Workday.** Workday's job sites
