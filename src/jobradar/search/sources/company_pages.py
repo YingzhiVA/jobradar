@@ -2741,6 +2741,145 @@ def _fetch_vontobel(
     return postings
 
 
+# --- Hitachi Energy -----------------------------------------------------------
+
+# hitachienergy.com lists Hitachi Energy's openings itself; Workday (the whole
+# Hitachi group's board) only takes the application, and its job site has
+# answered with Cloudflare's bot check on most runs since 2026-11-16. The
+# Open Jobs page fills its list from a JSON endpoint of the site's own, 20
+# postings a call, filtered by country (`location=Switzerland`) and paged by
+# `offset`, which the page sends twice (as offset and calculatedOffset). Each
+# item carries the title, publication date, the posting's page on
+# hitachienergy.com, every location it's open in, and the work arrangement.
+# The ad itself is only on the posting's page, in <div class=
+# "cmp-job-details__description-block">; the page's schema.org JobPosting
+# description is a two-sentence teaser, so it is only the fallback. robots.txt
+# disallows only /search.
+# Verified 2026-12-09: 84 postings in Switzerland (Workday had about 90), 57 in
+# the United Kingdom, 2,363 in all. Swiss ads are often in German and English.
+
+_HITACHI_ENERGY_LIST_PATH = (
+    "careers/open-jobs/_jcr_content/root/container/content_1/content/grid_0/"
+    "joblist.listsearchresults.json"
+)
+# One country's postings run to a few pages; this many is not one country's
+# but a filter the endpoint ignored (all 2,363 postings come to 119 pages).
+_HITACHI_ENERGY_MAX_PAGES = 40
+_HITACHI_ENERGY_AD_START = '<div class="cmp-job-details__description-block">'
+# The apply button follows the ad block. Its HTML comes from Workday and is
+# only text markup in the ads seen, but the button is a surer end than the
+# block's first closing div.
+_HITACHI_ENERGY_AD_END = 'data-dm="button.apply-now"'
+_WORKDAY_REQUISITION_RE = re.compile(r"_(R\d+)(?:[/?]|$)")
+
+
+def _hitachi_energy_ad(page_html: str) -> str:
+    """The ad's HTML from a posting page, or "" when the block isn't there."""
+    start = page_html.find(_HITACHI_ENERGY_AD_START)
+    if start < 0:
+        return ""
+    start += len(_HITACHI_ENERGY_AD_START)
+    end = page_html.find(_HITACHI_ENERGY_AD_END, start)
+    if end >= 0:
+        # Back to the start of the button's own tag.
+        end = page_html.rfind("<", start, end)
+    else:
+        end = page_html.find("</div>", start)
+    return page_html[start:end] if end >= 0 else page_html[start:]
+
+
+def _hitachi_energy_location(item: dict) -> str | None:
+    """Every location the posting is open in, "Zurich, Zurich, Switzerland;
+    Baden, Aargau, Switzerland". The list gives them one per line, each ending
+    in a semicolon."""
+    parts = [p.strip() for p in (item.get("location") or "").split(";")]
+    return "; ".join(p for p in parts if p) or item.get("primaryLocation") or None
+
+
+def _fetch_hitachi_energy(
+    company_name: str,
+    slug: str,
+    client: httpx.Client,
+    known: KnownPostings = _NOTHING_KNOWN,
+    market: Market = CH,
+) -> list[RawPosting]:
+    # The slug is the site's host: "www.hitachienergy.com".
+    host = slug.strip().strip("/")
+    if not host or "/" in host or ":" in host:
+        raise ValueError(f"Hitachi Energy slug must be the site's host, got {slug!r}")
+    list_url = f"https://{host}/{_HITACHI_ENERGY_LIST_PATH}"
+    items: list[dict] = []
+    for _ in range(_HITACHI_ENERGY_MAX_PAGES):
+        offset = len(items)
+        resp = client.get(
+            list_url,
+            params={"location": market.country, "offset": offset, "calculatedOffset": offset},
+            headers={"Accept": "application/json"},
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+            raise ValueError("Hitachi Energy's job list answered without items; check the endpoint")
+        page = data["items"]
+        items.extend(page)
+        if not page or not data.get("loadMore") or len(items) >= (data.get("totalNumber") or 0):
+            break
+    else:
+        raise ValueError(
+            f"Hitachi Energy's job list runs past {_HITACHI_ENERGY_MAX_PAGES} pages; "
+            "check the country filter"
+        )
+    postings: list[RawPosting] = []
+    seen: set[str] = set()
+    for item in items:
+        url = item.get("url") or ""
+        if url.startswith("/"):
+            url = f"https://{host}{url}"
+        location = _hitachi_energy_location(item)
+        # The endpoint filters by country; this only guards against the filter
+        # being ignored, which would otherwise bring in every country's postings.
+        if not url or url in seen or not market.mentions_country(location or ""):
+            continue
+        seen.add(url)
+        title = html.unescape(item.get("title") or "")
+        if known.exact(url):
+            postings.append(_listing_only("hitachi_energy", url, title, company_name, location))
+            continue
+        try:
+            page = client.get(url)
+            page.raise_for_status()
+        except httpx.HTTPError as exc:
+            _raise_if_challenged(exc)
+            # Closed between the listing call and this one.
+            logger.info("Skipping unavailable %s posting %s: %s", company_name, url, exc)
+            continue
+        ad = _hitachi_energy_ad(page.text) or (_job_posting_ld(page.text) or {}).get("description") or ""
+        requisition = _WORKDAY_REQUISITION_RE.search(item.get("applyNowUrl") or "")
+        published = item.get("publicationDate") or ""
+        postings.append(
+            RawPosting(
+                source="hitachi_energy",
+                url=url,
+                title=title,
+                company=company_name,
+                description=strip_html(ad),
+                location=location,
+                remote=parse_workplace_type(item.get("remoteType")),
+                raw={
+                    "id": url.rstrip("/").rsplit("/", 1)[-1],
+                    "requisition": requisition.group(1) if requisition else None,
+                    "date_posted": published[:10] or None,
+                    "job_type": item.get("jobType"),
+                    "work_arrangement": item.get("remoteType"),
+                    "contract_type": item.get("contractType"),
+                    "experience": item.get("experience"),
+                    "job_function": item.get("jobFunction"),
+                },
+            )
+        )
+    return postings
+
+
 # --- Oracle Recruiting Cloud (ELCA) -------------------------------------------
 
 
@@ -2882,6 +3021,7 @@ _FETCHERS = {
     "novartis": _fetch_novartis,
     "dynatrace": _fetch_dynatrace,
     "vontobel": _fetch_vontobel,
+    "hitachi_energy": _fetch_hitachi_energy,
 }
 
 
@@ -2893,6 +3033,7 @@ _SKIPS_KNOWN = frozenset(
         "smartrecruiters", "workday", "bamboohr", "join", "avature",
         "successfactors", "brassring", "prospective", "onlyfy", "breezy",
         "eightfold", "oracle", "personio", "phenom", "novartis", "vontobel",
+        "hitachi_energy",
     }
 )
 
@@ -2901,7 +3042,7 @@ _SKIPS_KNOWN = frozenset(
 _SCOPED_TO_MARKET = frozenset(
     {
         "workday", "successfactors", "icims", "onlyfy", "google", "eightfold", "oracle",
-        "phenom", "novartis", "dynatrace",
+        "phenom", "novartis", "dynatrace", "hitachi_energy",
     }
 )
 

@@ -38,6 +38,8 @@ from jobradar.search.sources.company_pages import (
     _fetch_novartis,
     _fetch_dynatrace,
     _fetch_vontobel,
+    _fetch_hitachi_energy,
+    is_scoped_to_market,
     _raise_if_challenged,
     LISTING_ROWS_ONLY,
 )
@@ -3757,3 +3759,197 @@ def test_vontobel_page_without_cards_is_a_failed_board():
 def test_vontobel_rejects_a_slug_that_is_not_a_host():
     with pytest.raises(ValueError, match="site's host"):
         _fetch_vontobel("Vontobel", "www.vontobel.com/en-ch", _VontobelClient("", {}))
+
+
+# --- Hitachi Energy -----------------------------------------------------------
+
+_HE_HOST = "www.hitachienergy.com"
+_HE_LIST_URL = (
+    "https://www.hitachienergy.com/careers/open-jobs/_jcr_content/root/container/content_1/"
+    "content/grid_0/joblist.listsearchresults.json"
+)
+
+
+def _he_url(job_id):
+    return f"https://www.hitachienergy.com/careers/open-jobs/details/JID3-{job_id}"
+
+
+def _he_item(job_id, title, location, remote="On-Site"):
+    # An item as the job list gives it: every location on its own line, each
+    # ending in a semicolon when there are several.
+    return {
+        "title": title, "publicationDate": "2026-12-08T00:00:00Z", "url": _he_url(job_id),
+        "applyNowUrl": f"https://hitachi.wd1.myworkdayjobs.com/hitachi/job/Zurich/{title.replace(' ', '-')}_R0{job_id}/apply",
+        "location": location, "primaryLocation": location.split(";")[0],
+        "jobType": "Full time", "remoteType": remote, "contractType": "Regular",
+        "experience": "Experienced", "jobFunction": "Quality",
+    }
+
+
+def _he_page(ad, teaser="Apply today at Hitachi Energy."):
+    """A posting's page: the ad in its description block, then the apply
+    button, and a JobPosting whose description is the teaser alone."""
+    posting = {"@context": "https://schema.org/", "@type": "JobPosting", "title": "x", "description": teaser}
+    block = (
+        '<div class="cmp-job-details__description">'
+        f'<div class="cmp-job-details__description-block">{ad}<p/></div>'
+        '<div data-dm="button.apply-now" class="button"><a href="https://hitachi.wd1.myworkdayjobs.com/x/apply">'
+        "<span>Apply now</span></a></div></div>"
+    ) if ad is not None else ""
+    return (
+        f'<script type="application/ld+json">{json.dumps(posting)}</script>'
+        f"<main><h1>Open Jobs</h1>{block}</main>"
+        '<div class="cmp-job-details__table">Location Zurich</div>'
+    )
+
+
+class _HitachiEnergyClient:
+    """Fake serving the job list a page at a time, as {offset: (items,
+    loadMore)}, and canned posting pages; a posting missing from `pages`
+    answers 404, as a closed one does."""
+
+    def __init__(self, lists, pages, total=None):
+        self._lists = lists
+        self._pages = pages
+        self._total = total if total is not None else sum(len(items) for items, _ in lists.values())
+        self.calls: list[str] = []
+        self.list_params: list[dict] = []
+
+    def get(self, url, params=None, headers=None):
+        self.calls.append(url)
+        if url == _HE_LIST_URL:
+            self.list_params.append(dict(params))
+            items, more = self._lists.get(params["offset"], ([], False))
+            return _Resp({"title": "", "items": items, "filterFields": [], "loadMore": more,
+                          "jobListingUrl": "", "totalNumber": self._total})
+        page = self._pages.get(url)
+        if isinstance(page, _Resp):
+            return page
+        return _HtmlResp(page or "", status=200 if page is not None else 404)
+
+
+def test_hitachi_energy_reads_every_list_page_and_each_postings_page():
+    lists = {
+        0: ([_he_item("1", "Quality Specialist", "Zurich, Zurich, Switzerland"),
+             _he_item("2", "Quality Manager", "Vaesteras, Vastmanland County, Sweden;\nBaden, Aargau, Switzerland;\n"
+                      "Bengaluru, Karnataka, India")], True),
+        2: ([_he_item("3", "Field Engineer", "Remote - Zurich, Switzerland", remote="Remote")], False),
+    }
+    pages = {
+        _he_url("1"): _he_page("<p><b>The opportunity</b></p><br /><ul><li>Root causes &amp; fixes</li></ul>"
+                               "<p><b>Your background</b></p><ul><li>German</li></ul>"),
+        _he_url("2"): _he_page("<p>Lead quality</p>"),
+        _he_url("3"): _he_page("<p>Commission plants</p>"),
+    }
+    client = _HitachiEnergyClient(lists, pages)
+
+    postings = _fetch_hitachi_energy("Hitachi Energy", _HE_HOST, client)
+
+    assert [p.title for p in postings] == ["Quality Specialist", "Quality Manager", "Field Engineer"]
+    # filtered to the market's country, paged by the number of items read
+    assert client.list_params == [
+        {"location": "Switzerland", "offset": 0, "calculatedOffset": 0},
+        {"location": "Switzerland", "offset": 2, "calculatedOffset": 2},
+    ]
+    p = postings[0]
+    assert (p.source, p.url, p.company) == ("hitachi_energy", _he_url("1"), "Hitachi Energy")
+    # the whole ad block, up to the apply button, not the JobPosting's teaser
+    assert p.description.startswith("The opportunity")
+    assert "Root causes & fixes" in p.description
+    assert p.description.endswith("German")
+    assert "Apply now" not in p.description
+    assert p.location == "Zurich, Zurich, Switzerland"
+    assert p.remote is False
+    assert p.raw["id"] == "JID3-1"
+    assert p.raw["requisition"] == "R01"
+    assert p.raw["date_posted"] == "2026-12-08"
+    assert p.raw["job_function"] == "Quality"
+    # every location the posting is open in, so the gate sees the Swiss one
+    assert postings[1].location == (
+        "Vaesteras, Vastmanland County, Sweden; Baden, Aargau, Switzerland; Bengaluru, Karnataka, India"
+    )
+    assert postings[2].remote is True
+    assert client.calls == [_HE_LIST_URL, _HE_LIST_URL, *pages]
+
+
+def test_hitachi_energy_skips_the_page_of_a_known_posting():
+    lists = {0: ([_he_item("1", "Seen Role", "Zurich, Zurich, Switzerland"),
+                  _he_item("2", "New Role", "Baden, Aargau, Switzerland")], False)}
+    client = _HitachiEnergyClient(lists, {_he_url("2"): _he_page("<p>x</p>")})
+
+    postings = _fetch_hitachi_energy("Hitachi Energy", _HE_HOST, client, known=KnownPostings([_he_url("1")]))
+
+    assert _he_url("1") not in client.calls
+    assert postings[0].raw.get(LISTING_ONLY) is True
+    assert (postings[0].title, postings[0].location) == ("Seen Role", "Zurich, Zurich, Switzerland")
+    assert postings[1].description == "x"
+
+
+def test_hitachi_energy_skips_a_posting_closed_since_the_listing():
+    lists = {0: ([_he_item("1", "Gone", "Zurich, Zurich, Switzerland"),
+                  _he_item("2", "Open", "Zurich, Zurich, Switzerland")], False)}
+    client = _HitachiEnergyClient(lists, {_he_url("2"): _he_page("<p>x</p>")})
+
+    postings = _fetch_hitachi_energy("Hitachi Energy", _HE_HOST, client)
+
+    assert [p.title for p in postings] == ["Open"]
+
+
+def test_hitachi_energy_challenged_posting_page_ends_the_board():
+    lists = {0: ([_he_item("1", "Role", "Zurich, Zurich, Switzerland")], False)}
+    client = _HitachiEnergyClient(lists, {_he_url("1"): _ChallengedResp(_he_url("1"))})
+
+    with pytest.raises(httpx.HTTPStatusError):
+        _fetch_hitachi_energy("Hitachi Energy", _HE_HOST, client)
+
+
+def test_hitachi_energy_falls_back_to_the_job_postings_description():
+    lists = {0: ([_he_item("1", "Role", "Zurich, Zurich, Switzerland")], False)}
+    client = _HitachiEnergyClient(lists, {_he_url("1"): _he_page(None, teaser="<p>Teaser only</p>")})
+
+    (posting,) = _fetch_hitachi_energy("Hitachi Energy", _HE_HOST, client)
+
+    assert posting.description == "Teaser only"
+
+
+def test_hitachi_energy_drops_postings_outside_the_market_country():
+    # Only reachable if the endpoint ignored its country filter.
+    lists = {0: ([_he_item("1", "Swiss", "Zurich, Zurich, Switzerland"),
+                  _he_item("2", "Indian", "Chennai, Tamil Nadu, India")], False)}
+    client = _HitachiEnergyClient(lists, {_he_url("1"): _he_page("<p>x</p>"), _he_url("2"): _he_page("<p>y</p>")})
+
+    postings = _fetch_hitachi_energy("Hitachi Energy", _HE_HOST, client)
+
+    assert [p.title for p in postings] == ["Swiss"]
+    assert _he_url("2") not in client.calls
+
+
+def test_hitachi_energy_list_that_never_ends_is_a_failed_board():
+    # Every country's postings, page after page: the filter was ignored.
+    class Endless(_HitachiEnergyClient):
+        def get(self, url, params=None, headers=None):
+            self.calls.append(url)
+            n = params["offset"]
+            return _Resp({"items": [_he_item(str(n), "Role", "Chennai, India")], "loadMore": True,
+                          "totalNumber": 10_000})
+
+    with pytest.raises(ValueError, match="country filter"):
+        _fetch_hitachi_energy("Hitachi Energy", _HE_HOST, Endless({}, {}))
+
+
+def test_hitachi_energy_list_without_items_is_a_failed_board():
+    class Changed(_HitachiEnergyClient):
+        def get(self, url, params=None, headers=None):
+            return _Resp({"errorCode": "x"})
+
+    with pytest.raises(ValueError, match="without items"):
+        _fetch_hitachi_energy("Hitachi Energy", _HE_HOST, Changed({}, {}))
+
+
+def test_hitachi_energy_rejects_a_slug_that_is_not_a_host():
+    with pytest.raises(ValueError, match="site's host"):
+        _fetch_hitachi_energy("Hitachi Energy", "www.hitachienergy.com/careers", _HitachiEnergyClient({}, {}))
+
+
+def test_hitachi_energy_is_scoped_to_the_market():
+    assert is_scoped_to_market("hitachi_energy")

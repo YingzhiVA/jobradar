@@ -378,12 +378,16 @@ boards:
     ats: phenom
     slug: careers.abb:global/en
   # Hitachi Energy (ex-ABB Power Grids), HQ in Zürich, plants in Lenzburg,
-  # Baden, Turgi and Dättwil AG. The board is the whole Hitachi group's
-  # (~4000 postings), scoped to Switzerland by the locationCountry facet
-  # (~90); every Swiss posting there is Hitachi Energy's.
+  # Baden, Turgi and Dättwil AG. Read from hitachienergy.com's own job list,
+  # filtered to Switzerland, not from the Hitachi group's Workday board
+  # (hitachi:wd1:hitachi), whose job site has answered with Cloudflare's bot
+  # check on most runs since 2026-11-16; Workday still takes the
+  # applications. 84 postings on 2026-12-09: 37 in Zurich, 20 in Lenzburg,
+  # most of the rest around Baden AG; many Swiss ads are in German and
+  # English.
   - name: Hitachi Energy
-    ats: workday
-    slug: hitachi:wd1:hitachi
+    ats: hitachi_energy
+    slug: www.hitachienergy.com
   # Leica Geosystems, Hexagon's Geosystems division (surveying and reality
   # capture), Heerbrugg SG. A global board (37 postings in 7 countries) cut to
   # its Swiss ones by the connector's country filter; most ads are in German.
